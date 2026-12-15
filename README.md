@@ -6,6 +6,17 @@ A Chrome extension prototype for migration professionals reviewing Australian vi
 
 This independent project has no affiliation with the Australian Government. The field labels have not been verified on live ImmiAccount forms. Use fictional data in local tests only. Never enter test data into a real application.
 
+## Try the offline demo
+
+[Download the ZIP](https://github.com/cowwwww/ImmiAccount-Draft-Agent/archive/refs/heads/main.zip), extract it and open **review.html** directly in Chrome. No installation or sign-in is required. Look for **OFFLINE DEMO**.
+
+1. Select a visa profile. Each includes fictional example data.
+2. Click **Check page**. The existing email should be skipped.
+3. Select **Family name** and click **Fill selected fields**. Only that field should change in the simulated form.
+4. Click **Reset demo** to start again. Changing subclass also resets the draft.
+
+Opening the file directly runs a simulation. Loading the folder as an extension enables the separate portal workflow. The demo exercises the matching logic on simulated labels and cannot establish compatibility with live forms.
+
 ## How it works
 
 1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. The extension itself makes no AI calls.
