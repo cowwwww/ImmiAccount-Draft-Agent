@@ -15,7 +15,39 @@ const profiles = {
   820: ["Partner (temporary)", "Sponsor family name", "Sponsor given names"],
   801: ["Partner (permanent)", "Sponsor family name", "Sponsor given names"],
 };
+const dates = [
+  "Date of birth",
+  "Date of issue",
+  "Date of expiry",
+  "Passport issue date",
+  "Passport expiry date",
+  "Course start date",
+  "Course end date",
+];
+const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+function formatDate(value) {
+  const v = value.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  const text = /^(\d{1,2})\s+([a-z]{3})\s+(\d{4})$/i.exec(v);
+  const d = Number(iso?.[3] ?? text?.[1]),
+    y = Number(iso?.[1] ?? text?.[3]);
+  const m = iso
+    ? Number(iso[2]) - 1
+    : months.findIndex(
+        (name) => name.toLowerCase() === text?.[2].toLowerCase(),
+      );
+  if (!(
+    y >= 1000 &&
+    m >= 0 &&
+    m < 12 &&
+    d >= 1 &&
+    d <= new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  ))
+    throw Error("Invalid date. Use 05 Dec 2026 or 2026-12-05.");
+  return String(d).padStart(2, "0") + " " + months[m] + " " + y;
+}
 const common = [
+  ...dates,
   "Family name",
   "Given names",
   "Passport number",
@@ -52,10 +84,12 @@ function parseDraft(s, visa) {
     throw Error(
       "Use a nonempty JSON object with supported fields and single-line text values.",
     );
+  for (const key of dates)
+    if (Object.hasOwn(data, key)) data[key] = formatDate(data[key]);
   return data;
 }
 // Chrome serialises this function into the isolated world. Keep it self-contained.
-function scan(data, write, demo = false, token = "") {
+function scan(data, write, demo = false, token = "", advance = false) {
   const local = demo && location.protocol === "file:";
   if (!local && location.origin !== "https://online.immi.gov.au")
     throw Error("Wrong site");
@@ -67,7 +101,8 @@ function scan(data, write, demo = false, token = "") {
       .trim()
       .toLowerCase();
   const marker = Symbol.for("immi.review");
-  return Object.entries(data).map(([key, value]) => {
+  const written = [];
+  const rows = Object.entries(data).map(([key, value]) => {
     const matches = [...root.querySelectorAll("input")].filter(
       (i) =>
         i.getClientRects().length &&
@@ -104,6 +139,7 @@ function scan(data, write, demo = false, token = "") {
     }
     for (const e of ["input", "change"])
       i.dispatchEvent(new Event(e, { bubbles: true }));
+    written.push([i, value]);
     return [
       key,
       i.isConnected && i.value === value
@@ -111,9 +147,59 @@ function scan(data, write, demo = false, token = "") {
         : "Check manually",
     ];
   });
+  if (!write || !advance) return rows;
+  const stop = (reason) => [...rows, ["Next", reason]];
+  if (
+    !rows.length ||
+    written.length !== rows.length ||
+    written.some(
+      ([i, v]) => !i.isConnected || i.value !== v || !i.validity.valid,
+    )
+  )
+    return stop("Incomplete — review manually");
+  const visible = (i) =>
+    i.getClientRects().length &&
+    (!i.checkVisibility ||
+      i.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+  const buttons = [
+    ...root.querySelectorAll(
+      'button,input[type="button"],input[type="submit"]',
+    ),
+  ].filter(
+    (b) =>
+      visible(b) &&
+      normal(b.tagName === "INPUT" ? b.value : b.innerText) === "next",
+  );
+  const next = buttons[0];
+  if (buttons.length !== 1 || next.matches(':disabled,[aria-disabled="true"]'))
+    return stop("No unique enabled Next button");
+  if (!local) {
+    if (!next.form || written.some(([i]) => i.form !== next.form))
+      return stop("Check form manually");
+    if (
+      [
+        ...document.querySelectorAll("h1,h2,legend,button,input[type=submit]"),
+      ].some(
+        (n) =>
+          visible(n) &&
+          /\b(declarations?|payment|pay|lodge|submit|sign|review application)\b/i.test(
+            n.innerText || n.value || "",
+          ),
+      )
+    )
+      return stop("Manual review required");
+  }
+  if (
+    [
+      ...root.querySelectorAll(":invalid,[aria-invalid=true],[role=alert]"),
+    ].some(visible)
+  )
+    return stop("Check validation errors");
+  next.click();
+  return stop("Next clicked — verify the new page");
 }
 if (typeof module !== "undefined")
-  module.exports = { parseDraft, scan, profiles };
+  module.exports = { parseDraft, scan, profiles, formatDate };
 else {
   const el = (s) => document.querySelector(s),
     box = el("#results"),
@@ -136,6 +222,8 @@ else {
     const id = visa.value,
       extra = profiles[id].slice(1);
     input.value = "";
+    el("#advance").checked = demo;
+    el("#preview").disabled = false;
     el("small").textContent = common.concat(extra).join(", ");
     input.placeholder = JSON.stringify({
       subclass: id,
@@ -145,26 +233,47 @@ else {
     const fields = {
       "Family name": "EXAMPLE",
       "Given names": "Alex",
+      "Date of birth": "2000-12-05",
       "Email address": "alex@example.com",
       [extra[0]]: "Demo only",
     };
     input.value = JSON.stringify({ subclass: id, fields }, null, 2);
     const form = el("fieldset");
     form.hidden = false;
+    form.querySelector("legend").textContent = "1 / 2 · Applicant details";
     form.replaceChildren(form.querySelector("legend"));
     for (const key of Object.keys(fields)) {
       const label = document.createElement("label"),
         field = document.createElement("input");
       field.type = key === "Email address" ? "email" : "text";
       if (field.type === "email") field.value = "existing@example.com";
+      if (field.type === "text") field.required = true;
       label.append(key, field);
       form.append(label);
     }
+    const next = document.createElement("button");
+    next.type = "button";
+    next.textContent = "Next";
+    next.onclick = () => {
+      if (form.querySelector(":invalid")) return;
+      const values = [...form.querySelectorAll("input")].map(
+        (i) => i.labels[0].textContent + " · " + i.value,
+      );
+      form.replaceChildren(form.querySelector("legend"));
+      form.querySelector("legend").textContent = "2 / 2 · Review";
+      const summary = document.createElement("p");
+      summary.textContent = values.join("\n");
+      form.append(summary);
+      clear();
+      el("#preview").disabled = true;
+      status.textContent = "已到第二页，请核对日期。演示不会提交。";
+    };
+    form.append(next);
   }
   if (demo) {
     el("#mode").textContent = "OFFLINE DEMO · 本地演示";
     el("#guide").textContent =
-      "仅使用虚构资料。点击 Check page，勾选字段后点击 Fill selected fields，在下方查看结果。已有邮箱会保留。";
+      "仅使用虚构资料。点击 Check page，勾选全部可选字段后点击 Fill selected fields，在下方查看结果。已有邮箱会保留。";
     el("#restart").hidden = false;
     el("#restart").onclick = setup;
   }
@@ -192,13 +301,14 @@ else {
           );
       }
       async function run(values, write) {
-        if (demo) return scan(values, write, true, token);
+        const advance = write && el("#advance").checked;
+        if (demo) return scan(values, write, true, token, advance);
         const target = { tabId: tab.id };
         if (write) target.documentIds = [documentId];
         const [r] = await chrome.scripting.executeScript({
           target,
           func: scan,
-          args: [values, write, false, token],
+          args: [values, write, false, token, advance],
         });
         if (!r?.documentId || !r.result)
           throw Error("Cannot inspect form. Check the tab and preview again.");
@@ -226,6 +336,14 @@ else {
           data[c.value],
         ]);
         if (!selected.length || request !== revision) return;
+        if (
+          el("#advance").checked &&
+          selected.length !== rows.filter(([, v]) => v === "Ready").length
+        ) {
+          status.textContent =
+            "Select all ready fields or untick automatic Next.";
+          return;
+        }
         clear();
         const writing = revision;
         try {

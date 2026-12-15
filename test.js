@@ -61,3 +61,57 @@ assert.deepEqual(
   sample,
 );
 console.log("Replacement, duplicate, origin and JSON checks passed");
+
+const { formatDate } = require("./review");
+for (const [input, result] of [
+  ["2000-12-05", "05 Dec 2000"],
+  ["5 dec 2026", "05 Dec 2026"],
+  ["29 FEB 2024", "29 Feb 2024"],
+])
+  assert.equal(formatDate(input), result);
+for (const invalid of [
+  "29 Feb 2025",
+  "31 Apr 2026",
+  "01/02/2026",
+  "00 Jan 2026",
+  "2026-13-01",
+])
+  assert.throws(() => formatDate(invalid));
+global.location = new URL("https://online.immi.gov.au");
+for (const scenario of [
+  "Next",
+  "Submit",
+  "Duplicate",
+  "Invalid",
+  "Declaration",
+  "Disabled",
+]) {
+  const i = field(),
+    form = {};
+  i.form = form;
+  let count = 0;
+  const button = {
+    ...field(),
+    form,
+    innerText: scenario === "Submit" ? "Submit" : "Next",
+    click() {
+      count++;
+    },
+    matches: () => scenario === "Disabled",
+  };
+  global.document = {
+    querySelectorAll(q) {
+      if (q === "input") return [i];
+      if (q.startsWith("button"))
+        return scenario === "Duplicate" ? [button, button] : [button];
+      if (q.startsWith("h1") && scenario === "Declaration")
+        return [{ ...button, innerText: "Declarations" }];
+      if (q.startsWith(":invalid") && scenario === "Invalid") return [i];
+      return [];
+    },
+  };
+  scan(sample, false, false, "token");
+  scan(sample, true, false, "token", true);
+  assert.equal(count, scenario === "Next" ? 1 : 0, scenario);
+}
+console.log("Date and Next safeguards passed");

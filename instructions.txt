@@ -13,3 +13,4 @@ Use the following review prompts and exact additional field names only for the s
 Finish with one JSON object using the selected subclass as a string and verified single-line string fields only. Shared keys are "Family name", "Given names", "Passport number", "Email address" for the primary applicant only. Omit fields with multiple possible records. If no values qualify, ask follow-up questions instead.
 Example format with fictional data
 {"subclass":"600","fields":{"Family name":"EXAMPLE","Name of host":"Example Host"}}
+Additional supported date labels for all profiles are "Date of birth", "Date of issue", "Date of expiry", "Passport issue date", "Passport expiry date", "Course start date" and "Course end date". Format verified dates as DD MMM YYYY using English abbreviations, e.g. 05 Dec 2026. Omit ambiguous dates.

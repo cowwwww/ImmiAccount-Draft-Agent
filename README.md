@@ -12,7 +12,7 @@ This independent project has no affiliation with the Australian Government. The 
 
 1. Select a visa profile. Each includes fictional example data.
 2. Click **Check page**. The existing email should be skipped.
-3. Select **Family name** and click **Fill selected fields**. Only that field should change in the simulated form.
+3. Select all available fields and click **Fill selected fields**. The demo advances to page 2. Check that the date reads **05 Dec 2000** and the original email remains.
 4. Click **Reset demo** to start again. Changing subclass also resets the draft.
 
 Opening the file directly runs a simulation. Loading the folder as an extension enables the separate portal workflow. The demo exercises the matching logic on simulated labels and cannot establish compatibility with live forms.
@@ -52,7 +52,13 @@ All profiles accept `Family name`, `Given names`, `Passport number` and `Email a
 | 820 | Partner (temporary) | Sponsor family name, Sponsor given names |
 | 801 | Partner (permanent) | Sponsor family name, Sponsor given names |
 
-These profiles cover a subset of text inputs. Matching uses associated HTML labels and skips ambiguous, populated, disabled or read-only inputs. Dropdowns, dates, file uploads and declarations remain manual. A matching label cannot establish the applicant’s identity or the actual visa subclass on the page.
+These profiles cover a subset of text inputs. Matching uses associated HTML labels and skips ambiguous, populated, disabled or read-only inputs. Dropdowns, native date pickers, file uploads and declarations remain manual. A matching label cannot establish the applicant’s identity or the actual visa subclass on the page.
+
+## Dates and navigation
+
+Text fields labelled Date of birth, Date of issue, Date of expiry, Passport issue date, Passport expiry date, Course start date or Course end date accept ISO dates or English abbreviated months. Both 2026-12-05 and 5 dec 2026 become **05 Dec 2026**. Invalid or ambiguous dates block preview.
+
+Automatic Next is enabled in the offline demo and opt-in on the portal. Select all ready fields. Check skipped fields yourself before continuing. After filling, the extension looks for one enabled Next button on the same form. It stops on detected errors or sensitive steps. A click does not guarantee navigation. Check the page yourself and reopen the popup to preview the next page. Only use this option after verifying the button and page yourself.
 
 ## Run locally
 
