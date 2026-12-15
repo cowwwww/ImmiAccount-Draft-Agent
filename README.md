@@ -1,0 +1,69 @@
+# ImmiAccount Draft Agent
+
+A Chrome extension prototype for migration professionals reviewing Australian visa application drafts. It checks a JSON draft against a selected visa profile, previews matching text fields and fills only the fields you select.
+
+**Prototype · Six visa profiles · Manual review required**
+
+This independent project has no affiliation with the Australian Government. The field labels have not been verified on live ImmiAccount forms. Use fictional data in local tests only. Never enter test data into a real application.
+
+## How it works
+
+1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. The extension itself makes no AI calls.
+2. Select a subclass and paste the JSON. The extension checks the subclass and allowed field names.
+3. Choose **Check page** to preview matches. Review the applicant, page, field labels and values yourself.
+4. Tick individual matches and choose **Fill selected fields**. Verify each result on the page. The extension cannot sign, pay or lodge an application.
+
+### Example draft
+
+```json
+{
+  "subclass": "500",
+  "fields": {
+    "Family name": "EXAMPLE",
+    "Given names": "Alex",
+    "Confirmation of Enrolment code": "DEMO001"
+  }
+}
+```
+
+Use a string for the subclass. Supply at least one supported field. Values must be nonblank single-line strings of up to 200 characters. Omit uncertain values.
+
+## Field coverage
+
+All profiles accept `Family name`, `Given names`, `Passport number` and `Email address` for the primary applicant.
+
+| Subclass | Profile | Additional labels |
+| --- | --- | --- |
+| 500 | Student | Confirmation of Enrolment code, Policy number |
+| 600 | Visitor | Purpose of visit, Name of host |
+| 485 | Temporary Graduate | Course name, Education provider, Policy number |
+| 482 | Skills in Demand | Name of sponsoring organisation, Nominated occupation |
+| 820 | Partner (temporary) | Sponsor family name, Sponsor given names |
+| 801 | Partner (permanent) | Sponsor family name, Sponsor given names |
+
+These profiles cover a subset of text inputs. Matching uses associated HTML labels and skips ambiguous, populated, disabled or read-only inputs. Dropdowns, dates, file uploads and declarations remain manual. A matching label cannot establish the applicant’s identity or the actual visa subclass on the page.
+
+## Run locally
+
+Clone this repository and run the tests with a recent Node.js release. No package installation or API key is needed.
+
+```sh
+git clone https://github.com/cowwwww/ImmiAccount-Draft-Agent.git
+cd ImmiAccount-Draft-Agent
+node test.js
+```
+
+The tests use simulated inputs to check profile matching, subclass mismatches, preview behaviour and overwrite protection. They do not connect to the portal.
+
+To inspect the popup, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing [manifest.json](manifest.json). Open **Immi Assistant** from Chrome’s extensions menu.
+
+## Architecture and privacy
+
+- [review.html](review.html) provides the popup. [review.js](review.js) handles JSON validation, preview and field selection using plain JavaScript.
+- Manifest V3 uses `activeTab` and `scripting`. The field scanner checks for HTTPS and the exact host `online.immi.gov.au`.
+- The extension has no database, analytics or external AI integration. Filling fields exposes the selected values to the page, which may autosave them. Clipboard history and any separate AI service have their own data handling.
+- Keep client records, credentials, screenshots and real case examples out of commits, issues and pull requests. Use synthetic fixtures for bug reports.
+
+## Next steps
+
+Verify labels in an authorised test environment, add browser integration tests and evaluate document extraction with source references before connecting an AI service.
