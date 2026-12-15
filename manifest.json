@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"Immi Assistant • Draft review","version":"0.2","permissions":["activeTab","scripting"],"action":{"default_popup":"review.html"}}
