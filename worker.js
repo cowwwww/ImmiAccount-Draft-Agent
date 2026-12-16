@@ -29,7 +29,18 @@ async function execute(tabId, job) {
           box.onclick = () => box.remove();
           document.body.append(box);
         }
-        box.textContent = "Immi Assistant · " + message + "\n点击此处隐藏";
+        box.style.maxWidth = "min(260px,40vw)";
+        box.style.maxHeight = "72px";
+        box.style.font = "12px/1.4 system-ui";
+        box.style.padding = "6px 10px";
+        box.textContent =
+          "Immi · " +
+          (done && message.includes("本次共填写")
+            ? message.match(/本次共填写 \d+ 项/)[0] +
+              " · " +
+              message.match(/待核对 \d+ 项/)[0]
+            : message) +
+          " ×";
         return true;
       },
       [message, done],
@@ -42,7 +53,8 @@ async function execute(tabId, job) {
     job.trn = r.trn;
     const supplied = job.payload;
     let identity = supplied?.identity || {};
-    let context = {};
+    let context = {},
+      sponsorIdentity;
     let docs = supplied?.docs || [];
     if (!supplied) {
       await display("正在核对草稿编号与本地资料");
@@ -91,10 +103,35 @@ async function execute(tabId, job) {
         if (check.stop || check.page !== 3)
           throw Error(check.message || "页面已变更");
       }
-      if (primary)
+      const sponsor =
+        title === "Sponsor" &&
+        r.fields.some((f) => f.key === "Does this sponsor have a passport?");
+      if (sponsor && !sponsorIdentity) {
+        await display("本机正在核验担保人护照");
+        const res = await chrome.runtime.sendNativeMessage("com.immi.draft", {
+          op: "case",
+          trn: job.trn,
+          page,
+          sponsor: true,
+        });
+        if (!res.ok || !res.value?.sponsor?.["Passport number"])
+          throw Error("本机担保人护照未配置或校验失败，已暂停");
+        sponsorIdentity = res.value.sponsor;
+      }
+      const person = sponsor ? sponsorIdentity : identity;
+      if (primary || sponsor)
         for (const f of r.fields) {
-          if (!Object.hasOwn(identity, f.key)) continue;
-          let v = identity[f.key];
+          if (!Object.hasOwn(person, f.key)) continue;
+          let v = person[f.key];
+          if (v === "AUS") {
+            const options = f.choices.filter((c) =>
+              /^(?:AUS - AUSTRALIA[N]?|AUSTRALIA[N]? - AUS|AUSTRALIA[N]?|AUSTRALIA[N]? \(AUS\))$/i.test(
+                c,
+              ),
+            );
+            if (options.length !== 1) continue;
+            v = options[0];
+          }
           if (f.key === "Place of issue" && f.choices.length) {
             const matches = f.choices.filter((c) =>
               [
@@ -129,7 +166,7 @@ async function execute(tabId, job) {
             f.key,
           ),
       );
-      if (page !== 2 && docs.length && remaining.length) {
+      if (!sponsor && page !== 2 && docs.length && remaining.length) {
         for (const f of remaining) asked.add(page + "|" + f.key);
         await display("OpenAI 正在匹配第 " + page + " 页的材料依据");
         const response = await chrome.runtime.sendNativeMessage(
@@ -163,8 +200,12 @@ async function execute(tabId, job) {
       const item = {
         title,
         answers,
-        bound: !supplied,
-        identity: primary && !supplied ? identity : null,
+        bound: sponsor || !supplied,
+        identity: sponsor
+          ? sponsorIdentity
+          : primary && !supplied
+            ? identity
+            : null,
       };
       const result = await inject(step, [
         job.trn,
@@ -217,9 +258,11 @@ async function execute(tabId, job) {
           [missing.map((f) => f.key)],
         );
         await display(
-          (supplied
-            ? "已读取本次选择的材料"
-            : "已复用本机案件 · 核准摘录 " + docs.length + " 条") +
+          (sponsor
+            ? "本机担保人护照已核验"
+            : supplied
+              ? "已读取本次选择的材料"
+              : "已复用本机案件 · 核准摘录 " + docs.length + " 条") +
             "\n第 " +
             page +
             " 页 · 页面原有 " +

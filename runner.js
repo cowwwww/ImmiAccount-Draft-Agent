@@ -130,7 +130,7 @@ function step(caseId, plan, advance, write, expected) {
     result.fields.push({ key: key || "未识别字段", choices, filled, blocked });
   }
   if (!valid) return result;
-  if (data.identity && page === 3) {
+  if (data.identity && (page === 3 || title === "Sponsor")) {
     for (const name of ["Family name", "Given names"]) {
       const e = entries.find((x) => x.key === name);
       if (

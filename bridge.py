@@ -100,11 +100,36 @@ def verify_passport(msg):
     if authority in first.splitlines() and authority in second.splitlines():values['Place of issue / issuing authority']=authority
     return values
 
-def local_case(trn=None, page=2):
+def sponsor_passport(case):
+    import datetime
+    path=pathlib.Path(case['sponsor_passport'])
+    msg={'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:]}
+    def parse(raw):
+        lines=raw.upper().splitlines()
+        def field(label):
+            hits=[lines[i+1].strip() for i,l in enumerate(lines[:-1]) if l.startswith(label)]
+            if len(hits)!=1:raise ValueError('label')
+            return hits[0]
+        family,given=field('FAMILY NAME'),field('GIVEN NAMES')
+        if (family+', '+given)!=case['sponsor'].upper() or field('NATIONALITY')!='AUSTRALIAN' or field('AUTHORITY')!='AUSTRALIA':raise ValueError('identity')
+        rows=[l for l in lines if re.match(r'^[A-Z0-9]{9}\dAUS\d{7}[MF]\d{7}',l)]
+        if len(rows)!=1:raise ValueError('MRZ')
+        row=rows[0]
+        if not all(str(sum(int(v,36)*[7,3,1][i%3] for i,v in enumerate(row[a:b]))%10)==row[b] for a,b in [(0,9),(13,19),(21,27)]):raise ValueError('check digit')
+        birth,issue,expiry=[datetime.datetime.strptime(field('DATE OF '+k),'%d %b %Y').date() for k in ['BIRTH','ISSUE','EXPIRY']]
+        if not birth<issue<=datetime.date.today()<expiry or birth.strftime('%y%m%d')!=row[13:19] or expiry.strftime('%y%m%d')!=row[21:27] or field('DOCUMENT NO')!=row[:9] or field('SEX /')!=row[20]:raise ValueError('document mismatch')
+        result={'Family name':family,'Given names':given,'Sex':'Female' if row[20]=='F' else 'Male','Does this sponsor have a passport?':'Yes','Passport number':row[:9],'Country of passport':'AUS','Nationality of passport holder':'AUS','Date of birth':birth.strftime('%d %b %Y'),'Date of issue':issue.strftime('%d %b %Y'),'Date of expiry':expiry.strftime('%d %b %Y'),'Place of issue / issuing authority':'AUSTRALIA','Issuing authority':'AUSTRALIA'}
+        return result
+    first=parse(extract(msg))
+    if first!=parse(extract(dict(msg,english=True))):raise ValueError('OCR mismatch')
+    return first
+
+def local_case(trn=None, page=2, sponsor=False):
     config=pathlib.Path.home()/'Library/Application Support/ImmiDraft/case.json'
     if not config.is_file():return {}
     case=json.loads(config.read_text())
     if not trn or trn != case.get('trn'): return {'unbound':True}
+    if sponsor:return {"sponsor":sponsor_passport(case) if case.get("sponsor_passport") else {}}
     identity={}
     if page <= 3:
         path=pathlib.Path(case['passport'])
@@ -125,7 +150,7 @@ def main():
         if n>18000000: return
         try:
             msg=json.loads(stream.read(n))
-            result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
+            result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2),msg.get('sponsor',False)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
         except urllib.error.HTTPError as e: result={'error':'OpenAI HTTP '+str(e.code)}
         except Exception as e: result={'error':'读取或请求失败 · '+type(e).__name__}
         raw=json.dumps(result,ensure_ascii=False).encode()

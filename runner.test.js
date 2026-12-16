@@ -127,3 +127,18 @@ assert.equal(
   })[question],
   "No",
 );
+render(
+  13,
+  "Sponsor",
+  '<label>Family name<input value="OTHER"></label><label>Given names<input></label>',
+);
+plan[13] = {
+  title: "Sponsor",
+  bound: true,
+  identity: { "Family name": "EXAMPLE", "Given names": "TEST" },
+  answers: { "Given names": "TEST" },
+};
+assert.equal(run(13).stop, true);
+assert.equal(document.querySelectorAll("input")[1].value, "");
+document.querySelector("input").value = "EXAMPLE";
+assert.equal(run(13).changed, "Given names");
