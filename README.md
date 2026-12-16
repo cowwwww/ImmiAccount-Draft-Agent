@@ -1,8 +1,6 @@
 # ImmiAccount Draft Agent
 
-A Chrome extension prototype for migration professionals reviewing Australian visa application drafts. It checks a JSON draft against a selected visa profile, previews matching text fields and fills only the fields you select.
-
-**Prototype · Six visa profiles · Manual review required**
+A Chrome extension for migration professionals. The toolbar supports the 27-page 47SP partner draft. A separate offline demo covers six visa profiles.
 
 This independent project has no affiliation with the Australian Government. Only parts of the 47SP flow have been tested on a live draft. Use fictional data in local tests only. Never enter test data into a real application.
 
@@ -21,15 +19,21 @@ Opening the file directly runs a simulation. Loading the folder as an extension 
 
 On macOS with Chrome, install the unpacked extension as below. For document mode install Swift command line tools and Python 3 at `/opt/homebrew/bin/python3`. Run `./setup.command EXTENSION_ID` using the ID from Chrome. This compiles a local Vision/PDFKit reader and registers a native messaging host for this ID. Repeat after changing installation paths, checking the existing registration first.
 
-Open the partner draft and choose **Start Agent · 原页填写** in the toolbar. Expand the materials section first to select a passport and enter the name as FAMILY, GIVEN. Passport mode supports a limited Chinese passport layout, checks printed details against machine-readable check digits and uses local OCR. Alternatively, on any supported 47SP form page, a local `~/Library/Application Support/ImmiDraft/case.json` must specify the matching `trn`, `applicant`, an absolute `passport` path and optionally a `notes` path with an array of `approved_lines`. When reopening the popup, click Start Agent directly to reuse this configuration. Later pages skip applicant passport OCR. The Sponsor form uses separate local `sponsor` (FAMILY, GIVEN) and `sponsor_passport` (absolute path) entries for a supported Australian passport layout. The sponsor document stays local. An optional sponsor_licence path enables local NSW residential address extraction on the sponsor contact page. Verify currency before use. A sponsor_answers record must match both name and trn and can supply explicitly confirmed Yes or No values under answers. Missing answers stay blank. Manual file selections are temporary. Starting with that configuration sends matching approved lines for AI matching when needed. For page 2 the optional context object accepts confirmed outside and entry300 answers (Yes or No) and visa (820/801). Omit unknowns. Recheck location before each run. Page readback does not confirm a server save. Remove the configuration when switching cases.
+Open the draft, click **Immi Assistant**, and check the page and transaction suffix.
 
-For AI matching, set OPENAI_API_KEY in the native host environment or a private ignored .env.local file in the project root. Only select documents approved for external processing. Folder mode sends selected extracted text, applicant name, page title and candidate fields to OpenAI Responses with store disabled. Keep passports and health records out of this selection. The local passport input is separate. The API can misattribute facts even when an exact quote matches. Review all fields before continuing.
+- **粘贴答案** accepts one field per line, such as `Country: AUSTRALIA`, two spreadsheet columns or a flat JSON object. Use the exact English labels. For a single paragraph choose the target field. Review the preview before clicking **填写当前页**. Unanswered binary questions can be marked No in one batch after checking them. Missing evidence alone cannot establish a negative answer.
+- **案件文件夹** opens a macOS folder picker. The reader scans subfolders for text, JSON, CSV, TSV, DOCX, PDF and common images, up to 32 MiB per file. Extract ZIP archives first. Hidden files and linked directories are skipped. Check failures. **预览本地匹配** finds matching label/value pairs in structured documents and short OCR output. Review the person and values. OCR success does not guarantee field coverage. The local index holds paths, hashes, structured values and matching family tables under `~/Library/Application Support/ImmiDraft/folders/` per transaction. Reselect to refresh changed files. **移除索引** removes that index only.
+- **家庭成员** accepts one person per line on an Immediate Family Members list. Paste seven spreadsheet columns in order: family name, given names, sex, birth date (05 Dec 2000), relationship status, relationship to applicant, deceased (Yes/No). Alternatively use local matching with one family.csv in the folder. Check which person's list is open. The worker adds each row, checks the list for the name and increased row count, and pauses on ambiguity. Existing No answers require manual correction before adding people.
+
+For continuous mode assign document roles and names (FAMILY, GIVEN) once and save. **按已绑定案件连续填写** uses limited Chinese applicant passport, Australian sponsor passport and NSW sponsor licence layouts. A previously configured matching local `~/Library/Application Support/ImmiDraft/case.json` may also provide confirmed context and approved note excerpts for AI matching. Remove this file separately when retiring the case. Review any approved excerpts before starting continuous mode.
+
+For AI matching, set OPENAI_API_KEY in the native host environment or a private ignored .env.local file in the project root. Only select documents approved for external processing. Folder mode sends selected extracted text, page title and candidate fields to OpenAI Responses with store disabled. Keep passports and health records out of this selection. The local passport input is separate. The API can misattribute facts even when an exact quote matches. Review all fields before continuing.
 
 The worker checks the tab and transaction reference, re-reads changing fields, preserves existing values and pauses on conflicts. XX is a visual marker only. AI cannot supply Yes/No answers. With auto Next enabled, missing fields (even optional ones) or alerts can pause navigation. The worker waits for a page number change after one click and stops at recognised review, declaration or attachment screens. Stop does not undo writes. Portal autosave may apply. Full end-to-end navigation has not been verified.
 
-For the additional DOM test install jsdom 26 in a separate development directory, set NODE_PATH to its node_modules and run `node runner.test.js`.
+For the additional DOM test install jsdom 26 in a separate development directory, set NODE_PATH to its node_modules and run `node runner.test.js`, `node flow.test.js` and `node popup.test.js`.
 
-## Single-page review
+## Single-page review (offline demo)
 
 1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. Single-page JSON review runs locally.
 2. Select a subclass and paste the JSON. The extension checks the subclass and allowed field names.
@@ -88,6 +92,6 @@ To inspect the popup, open `chrome://extensions`, enable **Developer mode**, cho
 
 ## Architecture and privacy
 
-- [review.html](review.html) provides the popup. [review.js](review.js) handles JSON validation, preview and field selection using plain JavaScript.
+- [popup.html](popup.html) provides the toolbar popup. [review.html](review.html) hosts the offline demo. [review.js](review.js) handles JSON validation, preview and field selection using plain JavaScript.
 - Manifest V3 uses `activeTab` and `scripting`. The field scanner checks for HTTPS and the exact host `online.immi.gov.au`.
 - [worker.js](worker.js) runs the 47SP loop with [runner.js](runner.js). [bridge.py](bridge.py) provides native messaging, local extraction and optional API requests. Keep client files, keys and screenshots out of Git and issues.

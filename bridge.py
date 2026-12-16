@@ -3,27 +3,28 @@
 import base64, io, json, os, pathlib, re, struct, subprocess, sys, tempfile
 import urllib.request, urllib.error, zipfile, xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent
 MODEL = 'gpt-4.1-mini'
 
-def extract(msg):
+def extract(msg,local=False):
     ext = msg['ext'].lower()
     data = base64.b64decode(msg['data'], validate=True)
-    if len(data)>12*1024*1024: raise ValueError('size')
-    if ext=='txt':
+    if len(data)>(32 if local else 12)*1024*1024: raise ValueError('size')
+    if ext in ('txt','json','tsv','csv'):
         text=data.decode('utf-8-sig')
     elif ext=='docx':
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             if z.getinfo('word/document.xml').file_size>8000000: raise ValueError('size')
             tree=ET.fromstring(z.read('word/document.xml'))
             text='\n'.join(''.join(p.itertext()) for p in tree.findall('.//{*}p'))
-    elif ext in ('pdf','png','jpg','jpeg','heic'):
+    elif ext in ('pdf','png','jpg','jpeg','heic','webp','tif','tiff'):
         with tempfile.TemporaryDirectory() as d:
             f=pathlib.Path(d)/('input.'+ext)
             f.write_bytes(data)
             text=subprocess.run([str(ROOT/'.ocr'),str(f)]+(['english'] if msg.get('english') else []),capture_output=True,check=True,timeout=95).stdout.decode()
     else: raise ValueError('format')
-    if not text.strip() or len(text)>45000: raise ValueError('length')
+    if not text.strip() or len(text)>(16000000 if local else 45000): raise ValueError('length')
     return text.strip()
 
 def answer(m):
@@ -144,13 +145,26 @@ def sponsor_address(case):
 
 def local_case(trn=None, page=2, sponsor=False, contact=False):
     config=pathlib.Path.home()/'Library/Application Support/ImmiDraft/case.json'
-    if not config.is_file():return {}
-    case=json.loads(config.read_text())
+    import library
+    path_index=library.index_path(trn)
+    case=json.loads(config.read_text()) if config.is_file() else {}
+    if path_index.exists():
+        data=json.loads(path_index.read_text())
+        root=pathlib.Path(data['folder'])
+        if case.get('trn')!=trn or root not in pathlib.Path(case.get('passport','')).parents:
+            case={'trn':trn}
+        if data.get('roles'):
+            for key,role in data['roles'].items():
+                source=(root/role['file']).resolve()
+                if root not in source.parents or library.hashlib.sha256(source.read_bytes()).hexdigest()!=role['digest']:raise ValueError('changed')
+                case[key]=str(source)
+                case['applicant' if key=='passport' else 'sponsor']=role['name']
+    if not case:return {}
     if not trn or trn != case.get('trn'): return {'unbound':True}
     if contact:return {"address":sponsor_address(case) if case.get("sponsor_licence") else {}}
     if sponsor:return {"sponsor":sponsor_passport(case) if case.get("sponsor_passport") else {}}
     identity={}
-    if page <= 3:
+    if page <= 3 and case.get('passport'):
         path=pathlib.Path(case['passport'])
         if path.stat().st_size>12582912:raise ValueError('size')
         identity=verify_passport({'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:],'applicant':case['applicant']})
@@ -162,18 +176,27 @@ def local_case(trn=None, page=2, sponsor=False, contact=False):
         excerpts=[line for line in case['approved_lines'] if line in text.splitlines() and len(line)<200]
     return {'identity':identity,'excerpts':excerpts,'context':case.get('context',{})}
 
+def emit(result):
+    raw=json.dumps(result,ensure_ascii=False).encode()
+    if len(raw)>1000000: return emit({'error':'结果过大，请缩小文件夹范围'})
+    sys.stdout.buffer.write(struct.pack('<I',len(raw))+raw)
+    sys.stdout.buffer.flush()
+
 def main():
+    import library
     stream=sys.stdin.buffer
     while header:=stream.read(4):
         n=struct.unpack('<I',header)[0]
         if n>18000000: return
         try:
             msg=json.loads(stream.read(n))
+            if msg['op'] in ('choose','forget','library','suggest','document','roles'):
+                value=library.handle(msg,extract,ROOT,lambda n:emit({'progress':n}))
+                emit({'ok':True,'value':value})
+                continue
             result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2),msg.get('sponsor',False),msg.get('contact',False)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
         except urllib.error.HTTPError as e: result={'error':'OpenAI HTTP '+str(e.code)}
         except Exception as e: result={'error':'读取或请求失败 · '+type(e).__name__}
-        raw=json.dumps(result,ensure_ascii=False).encode()
-        sys.stdout.buffer.write(struct.pack('<I',len(raw))+raw)
-        sys.stdout.buffer.flush()
+        emit(result)
 
 if __name__=='__main__': main()

@@ -1,4 +1,4 @@
-importScripts("runner.js", "agent.js");
+importScripts("runner.js", "agent.js", "flow.js", "paste.js");
 const jobs = new Map();
 async function execute(tabId, job) {
   const live = () => jobs.get(tabId) === job;
@@ -14,7 +14,7 @@ async function execute(tabId, job) {
   };
   const display = async (message, done = false) => {
     if (!live()) return;
-    chrome.runtime.sendMessage({ status: message }).catch(() => {});
+    chrome.runtime.sendMessage({ status: message, tabId }).catch(() => {});
     await chrome.action
       .setBadgeText({ tabId, text: done ? "查看" : "…" })
       .catch(() => {});
@@ -50,6 +50,8 @@ async function execute(tabId, job) {
     const read = () => inject(step, [job.trn || null, {}, false, false, 0]);
     let r = await read();
     if (r.stop) throw Error(r.message);
+    if (job.page && (job.page !== r.page || job.title !== r.title))
+      throw Error("页面已变更");
     job.trn = r.trn;
     const supplied = job.payload;
     let identity = supplied?.identity || {};
@@ -69,7 +71,7 @@ async function execute(tabId, job) {
       if (
         !res.ok ||
         !Array.isArray(res.value?.excerpts) ||
-        (r.page <= 3 && !res.value?.identity?.["Passport number"])
+        (r.page === 3 && !res.value?.identity?.["Passport number"])
       )
         throw Error(res.error || "未找到本机案件配置，请选择材料");
       identity = res.value.identity;
@@ -331,21 +333,72 @@ async function execute(tabId, job) {
 }
 chrome.runtime.onMessage.addListener((m, s, send) => {
   if (
-    s.url !== chrome.runtime.getURL("review.html") ||
+    ![
+      chrome.runtime.getURL("popup.html"),
+      chrome.runtime.getURL("review.html"),
+    ].includes(s.url) ||
     !Number.isInteger(m.tabId)
   )
     return;
   if (m.name === "cancelRun") {
+    jobs.get(m.tabId)?.port?.disconnect();
     jobs.delete(m.tabId);
     send("已停止");
     return;
   }
-  if (m.name !== "direct") return;
   if (jobs.has(m.tabId)) {
-    send("正在运行");
+    send("正在运行，请稍候");
     return;
   }
-  const job = { payload: m.payload, advance: m.advance === true };
+  if (m.name === "choose") {
+    const port = chrome.runtime.connectNative("com.immi.draft");
+    const job = { port };
+    jobs.set(m.tabId, job);
+    let done = false;
+    const finish = (msg) => {
+      if (done) return;
+      done = true;
+      if (jobs.get(m.tabId) === job) jobs.delete(m.tabId);
+      send(msg);
+      port.disconnect();
+    };
+    port.onMessage.addListener((r) => {
+      if (r.progress) {
+        chrome.runtime
+          .sendMessage({
+            tabId: m.tabId,
+            status: "本机扫描第 " + r.progress + " 个文件",
+          })
+          .catch(() => {});
+        return;
+      }
+      finish(r.ok ? (r.value.cancelled ? "已取消" : "扫描完成") : r.error);
+    });
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      finish("扫描中断");
+    });
+    port.postMessage({ op: "choose", trn: m.trn });
+    return true;
+  }
+  if (m.name === "apply") {
+    const job = {};
+    jobs.set(m.tabId, job);
+    applyPlan(m, job)
+      .then(send, (e) => send(e.message))
+      .finally(() => {
+        if (jobs.get(m.tabId) === job) jobs.delete(m.tabId);
+      });
+    return true;
+  }
+  if (m.name !== "direct") return;
+  const job = {
+    trn: m.trn,
+    page: m.page,
+    title: m.title,
+    payload: m.payload,
+    advance: m.advance === true,
+  };
   jobs.set(m.tabId, job);
   send("已在原页面启动，可关闭弹窗");
   execute(m.tabId, job);

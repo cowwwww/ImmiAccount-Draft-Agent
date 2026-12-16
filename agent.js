@@ -46,7 +46,8 @@ function evidence(fields, docs, answers) {
 if (typeof module !== "undefined") module.exports = { evidence };
 else if (
   typeof document !== "undefined" &&
-  location.protocol === "chrome-extension:"
+  location.protocol === "chrome-extension:" &&
+  document.getElementById("folder")?.tagName === "INPUT"
 ) {
   const el = (id) => document.getElementById(id);
   const files = el("files"),

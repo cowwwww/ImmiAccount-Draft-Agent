@@ -16,7 +16,10 @@ function step(caseId, plan, advance, write, expected) {
   const body = document.body.innerText;
   const trn = body.match(/\(TRN\)\s*:\s*([A-Z0-9]+)/i)?.[1];
   const page = Number(body.match(/(?:^|\s)(\d+)\s*\/\s*27(?:\s|$)/)?.[1]);
-  const title = text(all("h2")[0]);
+  const member = all("h1,h2").find((n) =>
+    /^(?:(?:Sponsor|Applicant)['’]s )?Immediate family member$/i.test(text(n)),
+  );
+  const title = text(member || all("h2")[0]);
   const stop = (message) => ({ message, stop: true });
   if (
     location.origin !== "https://online.immi.gov.au" ||
@@ -39,6 +42,33 @@ function step(caseId, plan, advance, write, expected) {
   const result = { trn, page, title, fields: [] };
   const data = plan?.[page];
   const valid = write && page === expected && data?.title === title;
+  if (data?.action && valid) {
+    const isList = /immediate family members$/i.test(title);
+    if (!(
+      (isList && data.action === "Add") ||
+      (member && data.action === "Confirm")
+    ))
+      return stop("家庭成员页面不匹配");
+    if (
+      all("[role=alert],.error,[aria-invalid=true]").length ||
+      (member && all(":invalid").length)
+    )
+      return stop("请核对家庭成员页提示");
+    const candidates = all(
+      "button,input[type=button],input[type=submit],a",
+    ).filter(
+      (b) =>
+        !b.matches(":disabled,[aria-disabled=true]") &&
+        (text(b) || b.value) === data.action,
+    );
+    if (candidates.length !== 1) return stop("未找到唯一的 " + data.action);
+    candidates[0].click();
+    return { ...result, action: data.action };
+  }
+  if (/immediate family members$/i.test(title))
+    result.rows = all("tbody tr,[role=row]")
+      .map((n) => text(n).toLowerCase())
+      .filter(Boolean);
   const inputs = all("input,select,textarea").filter(
     (n) =>
       !["hidden", "button", "reset", "submit", "image"].includes(n.type) &&
@@ -126,8 +156,21 @@ function step(caseId, plan, advance, write, expected) {
         : n.value;
     if (filled && v && norm(v).toLowerCase() !== norm(current).toLowerCase())
       conflict = true;
-    if (!filled || blocked) pending = true;
-    result.fields.push({ key: key || "未识别字段", choices, filled, blocked });
+    if (
+      !filled ||
+      blocked ||
+      (!radio && /^(?:xx+|tbc|unknown)$/i.test(norm(current)))
+    )
+      pending = true;
+    if (n.type !== "textarea" && typeof v === "string" && /[\n\r]/.test(v))
+      return stop("单行字段不能包含多行答案");
+    result.fields.push({
+      key: key || "未识别字段",
+      choices,
+      filled,
+      blocked,
+      multiline: n.type === "textarea",
+    });
   }
   if (!valid) return result;
   if (data.identity && (page === 3 || title === "Sponsor")) {
