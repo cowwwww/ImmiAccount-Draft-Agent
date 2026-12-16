@@ -100,15 +100,17 @@ def verify_passport(msg):
     if authority in first.splitlines() and authority in second.splitlines():values['Place of issue / issuing authority']=authority
     return values
 
-def local_case(trn=None):
+def local_case(trn=None, page=2):
     config=pathlib.Path.home()/'Library/Application Support/ImmiDraft/case.json'
     if not config.is_file():return {}
     case=json.loads(config.read_text())
     if not trn or trn != case.get('trn'): return {'unbound':True}
-    path=pathlib.Path(case['passport'])
-    if path.stat().st_size>12582912:raise ValueError('size')
-    identity=verify_passport({'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:],'applicant':case['applicant']})
-    if not identity:raise ValueError('passport mismatch')
+    identity={}
+    if page <= 3:
+        path=pathlib.Path(case['passport'])
+        if path.stat().st_size>12582912:raise ValueError('size')
+        identity=verify_passport({'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:],'applicant':case['applicant']})
+        if not identity:raise ValueError('passport mismatch')
     excerpts=[]
     if case.get('notes') and case.get('approved_lines'):
         source=pathlib.Path(case['notes'])
@@ -123,7 +125,7 @@ def main():
         if n>18000000: return
         try:
             msg=json.loads(stream.read(n))
-            result={'ok':True,'value':local_case(msg.get('trn')) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
+            result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
         except urllib.error.HTTPError as e: result={'error':'OpenAI HTTP '+str(e.code)}
         except Exception as e: result={'error':'读取或请求失败 · '+type(e).__name__}
         raw=json.dumps(result,ensure_ascii=False).encode()

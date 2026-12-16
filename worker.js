@@ -45,16 +45,20 @@ async function execute(tabId, job) {
     let context = {};
     let docs = supplied?.docs || [];
     if (!supplied) {
-      if (![2, 3].includes(r.page)) throw Error("请在工具栏选择本案材料");
       await display("正在核对草稿编号与本地资料");
       const res = await chrome.runtime.sendNativeMessage("com.immi.draft", {
         op: "case",
+        page: r.page,
         trn: job.trn,
       });
       if (res.value?.unbound)
         throw Error("草稿编号与本地案件未绑定，未填写。请核对案件后选择材料");
-      if (!res.ok || !res.value?.identity?.["Passport number"])
-        throw Error(res.error || "本机未配置护照，请展开选择案件材料");
+      if (
+        !res.ok ||
+        !Array.isArray(res.value?.excerpts) ||
+        (r.page <= 3 && !res.value?.identity?.["Passport number"])
+      )
+        throw Error(res.error || "未找到本机案件配置，请选择材料");
       identity = res.value.identity;
       context = res.value.context || {};
       docs = res.value.excerpts;
@@ -213,7 +217,10 @@ async function execute(tabId, job) {
           [missing.map((f) => f.key)],
         );
         await display(
-          "第 " +
+          (supplied
+            ? "已读取本次选择的材料"
+            : "已复用本机案件 · 核准摘录 " + docs.length + " 条") +
+            "\n第 " +
             page +
             " 页 · 页面原有 " +
             original +
