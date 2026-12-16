@@ -17,6 +17,20 @@ This independent project has no affiliation with the Australian Government. The 
 
 Opening the file directly runs a simulation. Loading the folder as an extension enables the separate portal workflow. The demo exercises the matching logic on simulated labels and cannot establish compatibility with live forms.
 
+## 47SP continuous mode (experimental)
+
+On a 27-page partner application open the extension and click **47SP · 连续填表**. Keep the separate window open. It binds to the original tab and checks the transaction reference on each pass. Review existing answers on the portal. Enter verified answers in the window, then press **开始 / 继续**. XX is a local missing-answer marker. The runner never converts unknowns to No.
+
+For subsequent pages you can supply a plan using the exact page number, heading and question labels. This example illustrates the format only.
+
+```json
+{"3":{"title":"Applicant","answers":{"Family name":"EXAMPLE","Date of birth":"05 Dec 2000"}}}
+```
+
+The window checks each change, clicks Next once when the recognised fields are complete and waits for the expected page. An unplanned page opens for review. Missing answers, including optional blanks, can pause the run. Use **重新识别** after manual edits. **停止** ends the loop without reverting portal changes. Closing this window loses the in-memory plan. Review sensitive steps yourself. Detection depends on visible English headings, standard labelled controls and a TRN. Test coverage uses simulated pages, not a verified live end-to-end run.
+
+Run the additional form test with jsdom 26 installed in a separate development directory and its node_modules on NODE_PATH using `node runner.test.js`.
+
 ## How it works
 
 1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. The extension itself makes no AI calls.
@@ -58,7 +72,7 @@ These profiles cover a subset of text inputs. Matching uses associated HTML labe
 
 Text fields labelled Date of birth, Date of issue, Date of expiry, Passport issue date, Passport expiry date, Course start date or Course end date accept ISO dates or English abbreviated months. Both 2026-12-05 and 5 dec 2026 become **05 Dec 2026**. Invalid or ambiguous dates block preview.
 
-Automatic Next is enabled in the offline demo and opt-in on the portal. Select all ready fields. Check skipped fields yourself before continuing. After filling, the extension looks for one enabled Next button on the same form. It stops on detected errors or sensitive steps. A click does not guarantee navigation. Check the page yourself and reopen the popup to preview the next page. Only use this option after verifying the button and page yourself.
+In single-page mode, automatic Next is enabled in the offline demo and opt-in on the portal. Select all ready fields. Check skipped fields yourself before continuing. After filling, the extension looks for one enabled Next button on the same form. It stops on detected errors or sensitive steps. A click does not guarantee navigation. Check the page yourself and reopen the popup to preview the next page. Only use this option after verifying the button and page yourself.
 
 ## Run locally
 

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><title>47SP · 连续填表</title>
+  <style>
+    body {
+      font: 15px/1.6 system-ui;
+      margin: 22px;
+      color: #17334a;
+    }
+    h1 {
+      font-size: 22px;
+    }
+    button {
+      background: #05665c;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px;
+      margin: 4px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    label {
+      display: block;
+      margin: 10px 0;
+    }
+    textarea,
+    select {
+      font: inherit;
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #9eafbd;
+      border-radius: 5px;
+      padding: 6px;
+    }
+    #status {
+      white-space: pre-line;
+      background: #eaf5f1;
+      padding: 12px;
+    }
+    #stop {
+      background: #943d30;
+    }
+    small {
+      color: #485968;
+    }
+  </style>
+  <h1>47SP · 连续填表</h1>
+  <p id="status" role="status">正在识别当前页…</p>
+  <small
+    >保持本窗口打开。仅填写已核实的答案。XX
+    代表本地待确认，不会写入申请。原有内容会保留。点击开始可能触发网站保存。</small
+  >
+  <div id="fields"></div>
+  <details>
+    <summary>预填后续页面（可选）</summary>
+    <textarea
+      id="plan"
+      rows="7"
+      placeholder='{"3":{"title":"页面英文标题","answers":{"Family name":"已核实的值"}}}'
+    ></textarea>
+  </details>
+  <label
+    ><input type="checkbox" id="next" checked /> 填完自动
+    Next，遇到未知字段暂停</label
+  >
+  <button id="start" disabled>开始 / 继续</button
+  ><button id="refresh">重新识别</button
+  ><button id="stop">停止</button>
+  <script src="runner.js"></script>
+</html>

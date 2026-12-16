@@ -77,6 +77,7 @@ function parseDraft(s, visa) {
         !keys.includes(k) ||
         typeof v !== "string" ||
         !v.trim() ||
+        /^xx$/i.test(v.trim()) ||
         v.length > 200 ||
         /[\r\n]/.test(v),
     )
@@ -208,6 +209,25 @@ else {
     visa = el("select"),
     input = el("textarea");
   const demo = location.protocol === "file:";
+  if (!demo) {
+    el("#multi").hidden = false;
+    el("#multi").onclick = async () => {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (!tab?.url?.startsWith("https://online.immi.gov.au/elp/")) {
+        status.textContent = "请先打开 47SP 申请页";
+        return;
+      }
+      await chrome.windows.create({
+        url: chrome.runtime.getURL("runner.html") + "#" + tab.id,
+        type: "popup",
+        width: 460,
+        height: 710,
+      });
+    };
+  }
   let revision = 0;
   function clear() {
     revision++;

@@ -1,0 +1,75 @@
+const { JSDOM } = require("jsdom");
+const { step, dateValue } = require("./runner");
+const assert = require("node:assert/strict");
+const w = new JSDOM("<body></body>", {
+  url: "https://online.immi.gov.au/elp/app",
+}).window;
+Object.assign(global, {
+  document: w.document,
+  location: w.location,
+  Event: w.Event,
+});
+w.HTMLElement.prototype.getClientRects = () => [1];
+Object.defineProperty(w.HTMLElement.prototype, "innerText", {
+  get() {
+    return this.textContent;
+  },
+});
+let count = 0;
+function render(page, title, html) {
+  document.body.innerHTML =
+    "<h1>Application for migration to Australia by a partner</h1> (TRN): TEST123 " +
+    page +
+    "/27 <h2>" +
+    title +
+    "</h2><form>" +
+    html +
+    '<button type="button">Next</button></form>';
+  document.querySelector("button").onclick = () => count++;
+}
+const question =
+  "Did the applicant arrive in Australia on a Prospective Marriage visa?";
+render(
+  2,
+  "Application context",
+  "<label>Give details<textarea></textarea></label><fieldset><legend>" +
+    question +
+    '</legend><label><input name="arrival" type="radio">Yes</label><label><input name="arrival" type="radio">No</label></fieldset>',
+);
+const plan = {
+  2: {
+    title: "Application context",
+    answers: { "Give details": "Example", [question]: "XX" },
+  },
+  3: {
+    title: "Applicant",
+    answers: { "Family name": "EXAMPLE", Country: "Example" },
+  },
+};
+function run(page = 2, id = "TEST123") {
+  return step(id, plan, true, true, page);
+}
+assert.equal(run().changed, "Give details");
+assert.equal(run().fields[1].key, question);
+assert.equal(document.querySelector(":checked"), null);
+assert.equal(count, 0);
+plan[2].answers[question] = "No";
+assert.equal(run().changed, question);
+assert.equal(run().clicked, true);
+assert.equal(count, 1);
+run(3);
+assert.equal(count, 1);
+render(
+  3,
+  "Applicant",
+  '<label>Family name<input></label><label>Country<select><option value="">Select</option><option>Example</option></select></label>',
+);
+assert.equal(run(3, "OTHER").stop, true);
+assert.equal(run(3).changed, "Family name");
+assert.equal(run(3).changed, "Country");
+assert.equal(run(3).clicked, true);
+assert.equal(count, 2);
+render(4, "Attach documents", '<input type="file">');
+assert.equal(run(4).stop, true);
+assert.equal(dateValue("Date of birth", "2000-12-05"), "05 Dec 2000");
+console.log("47SP fixture passed");
