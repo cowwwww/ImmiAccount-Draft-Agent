@@ -142,3 +142,19 @@ assert.equal(run(13).stop, true);
 assert.equal(document.querySelectorAll("input")[1].value, "");
 document.querySelector("input").value = "EXAMPLE";
 assert.equal(run(13).changed, "Given names");
+const { sponsorAnswers } = require("./runner");
+const sponsorKey = "Does this sponsor have other identity documents?";
+const binary = { key: sponsorKey, choices: ["Yes", "No"] };
+assert.equal(Object.keys(sponsorAnswers([binary])).length, 0);
+for (const v of ["Yes", "No"])
+  assert.equal(sponsorAnswers([binary], { otherIdentity: v })[sponsorKey], v);
+assert.equal(
+  Object.keys(sponsorAnswers([binary, binary], { otherIdentity: "No" })).length,
+  0,
+);
+assert.equal(
+  Object.keys(
+    sponsorAnswers([{ ...binary, blocked: true }], { otherIdentity: "No" }),
+  ).length,
+  0,
+);

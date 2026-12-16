@@ -54,7 +54,8 @@ async function execute(tabId, job) {
     const supplied = job.payload;
     let identity = supplied?.identity || {};
     let context = {},
-      sponsorIdentity;
+      sponsorIdentity,
+      sponsorAddress;
     let docs = supplied?.docs || [];
     if (!supplied) {
       await display("正在核对草稿编号与本地资料");
@@ -118,10 +119,32 @@ async function execute(tabId, job) {
           throw Error("本机担保人护照未配置或校验失败，已暂停");
         sponsorIdentity = res.value.sponsor;
       }
-      const person = sponsor ? sponsorIdentity : identity;
-      if (primary || sponsor)
+      if (sponsor)
+        Object.assign(
+          answers,
+          sponsorAnswers(r.fields, sponsorIdentity.confirmed),
+        );
+      const contact = /^Sponsor['’]s contact details$/i.test(title);
+      if (contact && !sponsorAddress) {
+        await display("本机正在核对担保人驾照地址");
+        const res = await chrome.runtime.sendNativeMessage("com.immi.draft", {
+          op: "case",
+          trn: job.trn,
+          page,
+          contact: true,
+        });
+        if (!res.ok || !res.value?.address?.Address)
+          throw Error("缺少可核验的担保人驾照地址");
+        sponsorAddress = res.value.address;
+      }
+      const person = contact
+        ? sponsorAddress
+        : sponsor
+          ? sponsorIdentity
+          : identity;
+      if (primary || sponsor || contact)
         for (const f of r.fields) {
-          if (!Object.hasOwn(person, f.key)) continue;
+          if (f.key === "confirmed" || !Object.hasOwn(person, f.key)) continue;
           let v = person[f.key];
           if (v === "AUS") {
             const options = f.choices.filter((c) =>
@@ -166,7 +189,13 @@ async function execute(tabId, job) {
             f.key,
           ),
       );
-      if (!sponsor && page !== 2 && docs.length && remaining.length) {
+      if (
+        !contact &&
+        !sponsor &&
+        page !== 2 &&
+        docs.length &&
+        remaining.length
+      ) {
         for (const f of remaining) asked.add(page + "|" + f.key);
         await display("OpenAI 正在匹配第 " + page + " 页的材料依据");
         const response = await chrome.runtime.sendNativeMessage(
@@ -258,11 +287,13 @@ async function execute(tabId, job) {
           [missing.map((f) => f.key)],
         );
         await display(
-          (sponsor
-            ? "本机担保人护照已核验"
-            : supplied
-              ? "已读取本次选择的材料"
-              : "已复用本机案件 · 核准摘录 " + docs.length + " 条") +
+          (contact
+            ? "已读取担保人驾照地址，请核对是否仍为现住址"
+            : sponsor
+              ? "本机担保人护照已核验"
+              : supplied
+                ? "已读取本次选择的材料"
+                : "已复用本机案件 · 核准摘录 " + docs.length + " 条") +
             "\n第 " +
             page +
             " 页 · 页面原有 " +

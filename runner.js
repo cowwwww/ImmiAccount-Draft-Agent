@@ -255,3 +255,38 @@ function contextAnswers(fields, context) {
 }
 if (typeof module !== "undefined")
   module.exports.contextAnswers = contextAnswers;
+
+function sponsorAnswers(fields, confirmed = {}) {
+  const questions = {
+    otherNames:
+      "Is this sponsor currently, or have they ever been known by any other names?",
+    otherCitizenship: "Is this sponsor a citizen of any other country?",
+    citizenByBirth: "Is this sponsor an Australian citizen by birth?",
+    otherPassports: "Does this sponsor have other current passports?",
+    otherIdentity: "Does this sponsor have other identity documents?",
+    parentVisa:
+      "Has this sponsor ever been granted a contributory parent category visa?",
+    visa204: "Has this sponsor ever held a Woman at Risk (204) visa?",
+  };
+  const result = Object.create(null);
+  for (const [id, key] of Object.entries(questions)) {
+    const value = confirmed[id];
+    const matches = fields.filter((f) => f.key === key);
+    if (
+      matches.length !== 1 ||
+      matches[0].blocked ||
+      !["Yes", "No"].includes(value)
+    )
+      continue;
+    const choices = matches[0].choices;
+    if (
+      choices.length === 2 &&
+      choices.includes("Yes") &&
+      choices.includes("No")
+    )
+      result[key] = value;
+  }
+  return result;
+}
+if (typeof module !== "undefined")
+  module.exports.sponsorAnswers = sponsorAnswers;

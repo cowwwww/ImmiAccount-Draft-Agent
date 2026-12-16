@@ -122,13 +122,32 @@ def sponsor_passport(case):
         return result
     first=parse(extract(msg))
     if first!=parse(extract(dict(msg,english=True))):raise ValueError('OCR mismatch')
+    record=case.get("sponsor_answers",{})
+    if record.get("name")==case["sponsor"] and record.get("trn")==case["trn"]:
+        first["confirmed"]=record.get("answers",{})
     return first
 
-def local_case(trn=None, page=2, sponsor=False):
+def sponsor_address(case):
+    path=pathlib.Path(case['sponsor_licence'])
+    family,given=case['sponsor'].upper().split(', ')
+    msg={'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:]}
+    def read(text):
+        lines=text.upper().splitlines()
+        if given+' '+family not in lines or 'NEW SOUTH WALES, AUSTRALIA' not in lines:raise ValueError('licence mismatch')
+        rows=[(lines[i-1],re.fullmatch(r"([A-Z '-]+) NSW (\d{4})",line)) for i,line in enumerate(lines) if i and re.fullmatch(r"[A-Z '-]+ NSW \d{4}",line)]
+        if len(rows)!=1 or not re.fullmatch(r"[0-9][0-9A-Z /'-]+",rows[0][0]):raise ValueError('street')
+        street,match=rows[0]
+        return {'Country':'AUSTRALIA','Address':street,'Suburb / Town':match[1],'State / Territory':'New South Wales','Postcode':match[2]}
+    first=read(extract(msg))
+    if first!=read(extract(dict(msg,english=True))):raise ValueError('address mismatch')
+    return first
+
+def local_case(trn=None, page=2, sponsor=False, contact=False):
     config=pathlib.Path.home()/'Library/Application Support/ImmiDraft/case.json'
     if not config.is_file():return {}
     case=json.loads(config.read_text())
     if not trn or trn != case.get('trn'): return {'unbound':True}
+    if contact:return {"address":sponsor_address(case) if case.get("sponsor_licence") else {}}
     if sponsor:return {"sponsor":sponsor_passport(case) if case.get("sponsor_passport") else {}}
     identity={}
     if page <= 3:
@@ -150,7 +169,7 @@ def main():
         if n>18000000: return
         try:
             msg=json.loads(stream.read(n))
-            result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2),msg.get('sponsor',False)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
+            result={'ok':True,'value':local_case(msg.get('trn'),msg.get('page',2),msg.get('sponsor',False),msg.get('contact',False)) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
         except urllib.error.HTTPError as e: result={'error':'OpenAI HTTP '+str(e.code)}
         except Exception as e: result={'error':'读取或请求失败 · '+type(e).__name__}
         raw=json.dumps(result,ensure_ascii=False).encode()
