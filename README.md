@@ -4,7 +4,7 @@ A Chrome extension prototype for migration professionals reviewing Australian vi
 
 **Prototype · Six visa profiles · Manual review required**
 
-This independent project has no affiliation with the Australian Government. The field labels have not been verified on live ImmiAccount forms. Use fictional data in local tests only. Never enter test data into a real application.
+This independent project has no affiliation with the Australian Government. Only parts of the 47SP flow have been tested on a live draft. Use fictional data in local tests only. Never enter test data into a real application.
 
 ## Try the offline demo
 
@@ -17,23 +17,21 @@ This independent project has no affiliation with the Australian Government. The 
 
 Opening the file directly runs a simulation. Loading the folder as an extension enables the separate portal workflow. The demo exercises the matching logic on simulated labels and cannot establish compatibility with live forms.
 
-## 47SP continuous mode (experimental)
+## 47SP on-page agent (experimental)
 
-On a 27-page partner application open the extension and click **47SP · 连续填表**. Keep the separate window open. It binds to the original tab and checks the transaction reference on each pass. Review existing answers on the portal. Enter verified answers in the window, then press **开始 / 继续**. XX is a local missing-answer marker. The runner never converts unknowns to No.
+On macOS with Chrome, install the unpacked extension as below. For document mode install Swift command line tools and Python 3 at `/opt/homebrew/bin/python3`. Run `./setup.command EXTENSION_ID` using the ID from Chrome. This compiles a local Vision/PDFKit reader and registers a native messaging host for this ID. Repeat after changing installation paths, checking the existing registration first.
 
-For subsequent pages you can supply a plan using the exact page number, heading and question labels. This example illustrates the format only.
+Open the partner draft and choose **Start Agent · 原页填写** in the toolbar. Expand the materials section first to select a passport and enter the name as FAMILY, GIVEN. Passport mode supports a limited Chinese passport layout, checks printed details against machine-readable check digits and uses local OCR. Alternatively, on the primary applicant page, a local `~/Library/Application Support/ImmiDraft/case.json` may specify `applicant`, an absolute `passport` path and optionally a `notes` path with an array of `approved_lines`. Starting with that configuration sends matching approved lines for AI matching when needed. Remove the configuration when switching cases.
 
-```json
-{"3":{"title":"Applicant","answers":{"Family name":"EXAMPLE","Date of birth":"05 Dec 2000"}}}
-```
+For AI matching, set OPENAI_API_KEY in the native host environment or a private ignored .env.local file in the project root. Only select documents approved for external processing. Folder mode sends selected extracted text, applicant name, page title and candidate fields to OpenAI Responses with store disabled. Keep passports and health records out of this selection. The local passport input is separate. The API can misattribute facts even when an exact quote matches. Review all fields before continuing.
 
-The window checks each change, clicks Next once when the recognised fields are complete and waits for the expected page. An unplanned page opens for review. Missing answers, including optional blanks, can pause the run. Use **重新识别** after manual edits. **停止** ends the loop without reverting portal changes. Closing this window loses the in-memory plan. Review sensitive steps yourself. Detection depends on visible English headings, standard labelled controls and a TRN. Test coverage uses simulated pages, not a verified live end-to-end run.
+The worker checks the tab and transaction reference, re-reads changing fields, preserves existing values and pauses on conflicts. XX is a visual marker only. AI cannot supply Yes/No answers. With auto Next enabled, missing fields (even optional ones) or alerts can pause navigation. The worker waits for a page number change after one click and stops at recognised review, declaration or attachment screens. Stop does not undo writes. Portal autosave may apply. Full end-to-end navigation has not been verified.
 
-Run the additional form test with jsdom 26 installed in a separate development directory and its node_modules on NODE_PATH using `node runner.test.js`.
+For the additional DOM test install jsdom 26 in a separate development directory, set NODE_PATH to its node_modules and run `node runner.test.js`.
 
-## How it works
+## Single-page review
 
-1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. The extension itself makes no AI calls.
+1. Prepare one applicant’s draft. [Agent instructions](instructions.txt) provide an optional prompt for a separate document review workflow. Single-page JSON review runs locally.
 2. Select a subclass and paste the JSON. The extension checks the subclass and allowed field names.
 3. Choose **Check page** to preview matches. Review the applicant, page, field labels and values yourself.
 4. Tick individual matches and choose **Fill selected fields**. Verify each result on the page. The extension cannot sign, pay or lodge an application.
@@ -92,9 +90,4 @@ To inspect the popup, open `chrome://extensions`, enable **Developer mode**, cho
 
 - [review.html](review.html) provides the popup. [review.js](review.js) handles JSON validation, preview and field selection using plain JavaScript.
 - Manifest V3 uses `activeTab` and `scripting`. The field scanner checks for HTTPS and the exact host `online.immi.gov.au`.
-- The extension has no database, analytics or external AI integration. Filling fields exposes the selected values to the page, which may autosave them. Clipboard history and any separate AI service have their own data handling.
-- Keep client records, credentials, screenshots and real case examples out of commits, issues and pull requests. Use synthetic fixtures for bug reports.
-
-## Next steps
-
-Verify labels in an authorised test environment, add browser integration tests and evaluate document extraction with source references before connecting an AI service.
+- [worker.js](worker.js) runs the 47SP loop with [runner.js](runner.js). [bridge.py](bridge.py) provides native messaging, local extraction and optional API requests. Keep client files, keys and screenshots out of Git and issues.

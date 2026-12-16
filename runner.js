@@ -124,18 +124,29 @@ function step(caseId, plan, advance, write, expected) {
       : n.tagName === "SELECT"
         ? text(n.selectedOptions[0])
         : n.value;
-    if (filled && v && v !== current) conflict = true;
+    if (filled && v && norm(v).toLowerCase() !== norm(current).toLowerCase())
+      conflict = true;
     if (!filled || blocked) pending = true;
     result.fields.push({ key: key || "未识别字段", choices, filled, blocked });
   }
   if (!valid) return result;
+  if (data.identity && page === 3) {
+    for (const name of ["Family name", "Given names"]) {
+      const e = entries.find((x) => x.key === name);
+      if (
+        !e ||
+        !e.filled ||
+        norm(e.n.value).toUpperCase() !== data.identity[name]
+      )
+        return stop("姓名不符或为空，暂停");
+    }
+  }
   if (conflict) return stop("已有答案与计划不符，已保留原值");
-  if (
-    all("[aria-invalid=true],[role=alert],.error").some(
-      (n) => text(n) || n.matches("[aria-invalid=true]"),
-    )
-  )
-    return stop("网站提示错误，请检查");
+  const hasAlerts = all("[aria-invalid=true],[role=alert],.error").some(
+    (n) => text(n) || n.matches("[aria-invalid=true]"),
+  );
+  result.hasAlerts = hasAlerts;
+  if (data.verifyOnly) return result;
   for (const [
     idx,
     { key, n, nodes, radio, choices, filled },
@@ -144,6 +155,7 @@ function step(caseId, plan, advance, write, expected) {
     if (
       filled ||
       result.fields[idx].blocked ||
+      n.matches("[aria-invalid=true]") ||
       typeof v !== "string" ||
       !v.trim() ||
       /^xx$/i.test(v.trim())
@@ -171,6 +183,7 @@ function step(caseId, plan, advance, write, expected) {
     }
     return { ...result, changed: key };
   }
+  if (hasAlerts) return result;
   if (pending || !advance || all(":invalid").length) return result;
   if (
     (!data.reviewed && !Object.keys(data.answers).length) ||
@@ -208,147 +221,3 @@ function dateValue(k, v) {
   return String(day).padStart(2, "0") + " " + months[month - 1] + " " + year;
 }
 if (typeof module !== "undefined") module.exports = { step, dateValue };
-else {
-  const $ = (id) => document.getElementById(id),
-    tabId = Number(location.hash.slice(1));
-  let id,
-    epoch = 0,
-    current;
-  const say = (s) => ($("status").textContent = s);
-  const pause = () => {
-    epoch++;
-    $("start").disabled = true;
-    $("refresh").disabled = false;
-  };
-  const run = async (plan, advance, write, expected = 0) => {
-    const [r] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: step,
-      args: [id || null, plan, advance, write, expected],
-    });
-    if (!r?.result) throw Error("无法读取原标签页");
-    return r.result;
-  };
-  function draw(r) {
-    pause();
-    $("fields").replaceChildren();
-    if (r.stop) {
-      say(r.message);
-      return;
-    }
-    id = r.trn;
-    current = r;
-    let missing = 0;
-    for (const f of r.fields) {
-      const l = document.createElement("label");
-      l.textContent =
-        f.key + (f.blocked ? " · 手动核对" : f.filled ? " · 已填" : " · XX");
-      if (!f.filled && !f.blocked) {
-        const e = document.createElement(
-          f.choices.length ? "select" : "textarea",
-        );
-        if (f.choices.length) {
-          e.add(new Option("XX · 待确认", ""));
-          for (const v of f.choices) e.add(new Option(v, v));
-        } else e.rows = 2;
-        e.dataset.key = f.key;
-        l.append(e);
-      }
-      if (!f.filled || f.blocked) missing++;
-      $("fields").append(l);
-    }
-    $("start").disabled = false;
-    say(
-      r.page +
-        "/27 · " +
-        r.title +
-        "\n" +
-        missing +
-        " 项待确认。已填字段不会被覆盖。",
-    );
-  }
-  async function inspect() {
-    pause();
-    const mine = epoch;
-    try {
-      const r = await run({}, false, false);
-      if (epoch === mine) draw(r);
-    } catch {
-      if (mine === epoch) say("请从原申请标签页重新打开连续填表。");
-    }
-  }
-  $("refresh").onclick = inspect;
-  $("stop").onclick = () => {
-    pause();
-    $("fields").replaceChildren();
-    $("plan").value = "";
-    say("已停止。已填写内容留在原页面。");
-  };
-  $("start").onclick = async () => {
-    const mine = ++epoch;
-    $("start").disabled = true;
-    $("refresh").disabled = true;
-    try {
-      const plan = JSON.parse($("plan").value || "{}");
-      if (!plan || Array.isArray(plan) || typeof plan !== "object")
-        throw Error("请检查页面计划");
-      const page = current.page;
-      plan[page] = { title: current.title, answers: {}, reviewed: true };
-      for (const e of $("fields").querySelectorAll("[data-key]"))
-        if (e.value.trim()) plan[page].answers[e.dataset.key] = e.value.trim();
-      for (const item of Object.values(plan)) {
-        if (!item?.title || !item.answers || typeof item.answers !== "object")
-          throw Error("请检查页面计划");
-        for (const [k, v] of Object.entries(item.answers)) {
-          if (typeof v !== "string" || !v.trim() || /^xx$/i.test(v.trim()))
-            delete item.answers[k];
-          else item.answers[k] = dateValue(k, v);
-        }
-      }
-      const auto = $("next").checked;
-      let expected = page,
-        waiting = false,
-        retries = 0,
-        attempts = new Set();
-      for (let count = 0; count < 160 && mine === epoch; count++) {
-        let r;
-        try {
-          r = await run(plan, auto && !waiting, !waiting, expected);
-        } catch {
-          if (!waiting || ++retries > 10)
-            throw Error("页面连接已中断，请检查当前页");
-        }
-        if (epoch !== mine) return;
-        if (r?.stop && (!waiting || !r.message.startsWith("无法确认")))
-          return draw(r);
-        if (waiting) {
-          if (r?.page === expected) {
-            waiting = false;
-            retries = 0;
-            continue;
-          }
-          if (++retries > 12)
-            throw Error("未确认翻页，未再次点击 Next。请检查页面。");
-        } else if (r.clicked) {
-          expected = r.page + 1;
-          waiting = true;
-          say("正在等待第 " + expected + " 页");
-        } else if (r.changed) {
-          const key = r.page + "|" + r.changed;
-          if (attempts.has(key)) throw Error("网站未保留输入，已暂停");
-          attempts.add(key);
-          say("已填 " + r.changed);
-        } else return draw(r);
-        await new Promise((resolve) => setTimeout(resolve, 850));
-      }
-      if (mine === epoch) throw Error("已达本次操作上限");
-    } catch (e) {
-      if (mine === epoch) {
-        pause();
-        say(e instanceof SyntaxError ? "页面计划 JSON 格式有误" : e.message);
-        $("start").disabled = false;
-      }
-    }
-  };
-  inspect();
-}

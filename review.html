@@ -82,35 +82,80 @@
   </style>
   <body>
     <span id="mode">IMMI ASSISTANT</span>
-    <h1>Draft review</h1>
-    <button hidden id="multi">47SP · 连续填表</button>
-    <label
-      >Visa subclass<select
-      ></select
-    ></label>
-    <details>
-      <summary>Supported fields</summary>
-      <small></small>
+    <h1>Immi Assistant · 47SP</h1>
+    <button hidden id="direct">Start Agent · 原页填写</button>
+    <button hidden id="cancelRun">停止</button>
+    <p id="directStatus"></p>
+    <details hidden id="multi">
+      <summary>选择案件材料 · 本机护照校验和已配置的案件摘录</summary>
+      <label
+        >主申请人（护照英文姓名）<input
+          id="person"
+          autocomplete="off"
+          placeholder="Family name, Given names"
+      /></label>
+      <label
+        >选择一个案件文件夹<input
+          id="folder"
+          type="file"
+          webkitdirectory
+          multiple
+      /></label>
+      <label
+        >主申请人护照 · 仅本地校验<input
+          type="file"
+          id="passport"
+          accept=".jpeg,.jpg,.png,.heic,.pdf"
+      /></label>
+      <details id="filelist">
+        <summary id="count">可选文件 · 默认不发送</summary>
+        <div id="files"></div>
+      </details>
+      <label
+        ><input
+          type="checkbox"
+          id="allow"
+        />允许将勾选文件的提取文字、主申请人姓名和本页问题发送至
+        OpenAI。每页可能产生 API 费用。</label
+      >
+      <p id="bridge"></p>
+      <div id="log"></div>
     </details>
-    <p id="guide">
-      Confirm the case, applicant and subclass on the portal. Paste verified
-      JSON below. The portal may autosave changes.
-    </p>
-    <textarea
-      spellcheck="false"
-      autocomplete="off"
-      aria-label="Applicant JSON"
-    ></textarea>
-    <button id="preview">Check page</button>
-    <div id="results"></div>
-    <label
-      ><input type="checkbox" id="advance" /> 自动进入下一页 · Click Next once
-      after filling</label
+    <label hidden id="autoLabel"
+      ><input id="auto" type="checkbox" checked /> 已确认的字段填完后自动
+      Next，未知项暂停</label
     >
-    <button hidden id="fill">Fill selected fields</button>
-    <p id="status" role="status"></p>
-    <fieldset hidden><legend>Simulated form</legend></fieldset>
-    <button hidden id="restart">Reset demo</button>
+    <details id="manual">
+      <summary>单页模式 / 离线演示</summary>
+      <label
+        >Visa subclass<select
+        ></select
+      ></label>
+      <details>
+        <summary>Supported fields</summary>
+        <small></small>
+      </details>
+      <p id="guide">
+        Confirm the case, applicant and subclass on the portal. Paste verified
+        JSON below. The portal may autosave changes.
+      </p>
+      <textarea
+        spellcheck="false"
+        autocomplete="off"
+        aria-label="Applicant JSON"
+      ></textarea>
+      <button id="preview">Check page</button>
+      <div id="results"></div>
+      <label
+        ><input type="checkbox" id="advance" /> 自动进入下一页 · Click Next once
+        after filling</label
+      >
+      <button hidden id="fill">Fill selected fields</button>
+      <p id="status" role="status"></p>
+      <fieldset hidden><legend>Simulated form</legend></fieldset>
+      <button hidden id="restart">Reset demo</button>
+    </details>
+    <script src="agent.js"></script>
     <script src="review.js"></script>
   </body>
 </html>

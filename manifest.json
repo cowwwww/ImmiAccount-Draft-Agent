@@ -1,7 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Immi Assistant • Draft review",
-  "version": "0.5",
-  "permissions": ["activeTab", "scripting"],
-  "action": { "default_popup": "review.html" }
+  "name": "Immi Assistant \u2022 Draft review",
+  "version": "0.6.5",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "action": {
+    "default_popup": "review.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  }
 }

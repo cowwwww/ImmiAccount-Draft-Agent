@@ -206,28 +206,50 @@ else {
     box = el("#results"),
     fill = el("#fill"),
     status = el("#status"),
-    visa = el("select"),
-    input = el("textarea");
+    visa = el("#manual select"),
+    input = el("#manual textarea");
   const demo = location.protocol === "file:";
   if (!demo) {
     el("#multi").hidden = false;
-    el("#multi").onclick = async () => {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      });
-      if (!tab?.url?.startsWith("https://online.immi.gov.au/elp/")) {
-        status.textContent = "请先打开 47SP 申请页";
-        return;
-      }
-      await chrome.windows.create({
-        url: chrome.runtime.getURL("runner.html") + "#" + tab.id,
-        type: "popup",
-        width: 460,
-        height: 710,
-      });
-    };
-  }
+    el("#direct").hidden = el("#cancelRun").hidden = false;
+    for (const name of ["direct", "cancelRun"])
+      el("#" + name).onclick = async () => {
+        const [tab] = await chrome.tabs.query({
+          active: true,
+          currentWindow: true,
+        });
+        if (!tab?.url?.startsWith("https://online.immi.gov.au/elp/")) {
+          el("#directStatus").textContent = "请打开 47SP 申请";
+          return;
+        }
+        let payload = null;
+        if (name === "direct") {
+          el("#direct").disabled = true;
+          el("#directStatus").textContent = "正在核对材料…";
+          try {
+            if (await window.caseAgent.prepare())
+              payload = window.caseAgent.exportCase();
+          } catch (e) {
+            el("#directStatus").textContent = e.message;
+            return;
+          } finally {
+            el("#direct").disabled = false;
+          }
+        } else window.caseAgent.clear();
+        const result = await chrome.runtime.sendMessage({
+          name,
+          tabId: tab.id,
+          payload,
+          advance: el("#auto").checked,
+        });
+        el("#directStatus").textContent = result;
+      };
+    chrome.runtime.onMessage.addListener((m) => {
+      if (m.status) el("#directStatus").textContent = m.status;
+    });
+
+    el("#autoLabel").hidden = false;
+  } else el("#manual").open = true;
   let revision = 0;
   function clear() {
     revision++;

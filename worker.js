@@ -1,0 +1,256 @@
+importScripts("runner.js", "agent.js");
+const jobs = new Map();
+async function execute(tabId, job) {
+  const live = () => jobs.get(tabId) === job;
+  const inject = async (func, args) => {
+    if (!live()) throw Error("已停止");
+    const [r] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func,
+      args,
+    });
+    if (!r?.result) throw Error("页面无法读取");
+    return r.result;
+  };
+  const display = async (message, done = false) => {
+    if (!live()) return;
+    chrome.runtime.sendMessage({ status: message }).catch(() => {});
+    await chrome.action
+      .setBadgeText({ tabId, text: done ? "查看" : "…" })
+      .catch(() => {});
+    await inject(
+      (message, done) => {
+        let box = document.querySelector("[data-immi-agent-status]");
+        if (!box) {
+          box = document.createElement("div");
+          box.dataset.immiAgentStatus = "1";
+          box.style.cssText =
+            "position:fixed;bottom:16px;right:16px;z-index:2147483647;max-width:340px;max-height:32vh;overflow:auto;background:#10394a;color:white;font:14px/1.6 system-ui;padding:12px 16px;border-radius:12px;white-space:pre-line;box-shadow:0 4px 20px #0003;cursor:pointer";
+          box.onclick = () => box.remove();
+          document.body.append(box);
+        }
+        box.textContent = "Immi Assistant · " + message + "\n点击此处隐藏";
+        return true;
+      },
+      [message, done],
+    ).catch(() => {});
+  };
+  try {
+    const read = () => inject(step, [job.trn || null, {}, false, false, 0]);
+    let r = await read();
+    if (r.stop) throw Error(r.message);
+    job.trn = r.trn;
+    const supplied = job.payload;
+    let identity = supplied?.identity || {};
+    let docs = supplied?.docs || [];
+    if (!supplied) {
+      if (r.page !== 3 || r.title !== "Primary applicant")
+        throw Error("请在工具栏选择本案材料");
+      await display("正在本机核对主申请人护照");
+      const res = await chrome.runtime.sendNativeMessage("com.immi.draft", {
+        op: "case",
+      });
+      if (!res.ok || !res.value?.identity?.["Passport number"])
+        throw Error("请先选择主申请人护照");
+      identity = res.value.identity;
+      const identityCheck = await inject(step, [
+        job.trn,
+        { 3: { title: r.title, answers: {}, identity, verifyOnly: true } },
+        false,
+        true,
+        3,
+      ]);
+      if (identityCheck.stop || identityCheck.page !== 3)
+        throw Error(identityCheck.message || "申请页面已变更");
+      docs = res.value.excerpts;
+    }
+    const changed = [],
+      asked = new Set(),
+      expectedValues = new Map();
+    let page = r.page,
+      title = r.title,
+      original = r.fields.filter((f) => f.filled).length,
+      answers = Object.create(null);
+    for (let round = 0; round < 180 && live(); round++) {
+      r = await read();
+      if (r.stop) throw Error(r.message);
+      if (r.page !== page || r.title !== title)
+        throw Error("页面已变化，请核对");
+      const primary = page === 3 && title === "Primary applicant";
+      if (primary)
+        for (const f of r.fields) {
+          if (!Object.hasOwn(identity, f.key)) continue;
+          let v = identity[f.key];
+          if (f.key === "Place of issue" && f.choices.length) {
+            const matches = f.choices.filter((c) =>
+              [v, v + " SHENG", v + " PROVINCE", v + " - CHINA", v + ", CHINA"].includes(
+                c.toUpperCase(),
+              ),
+            );
+            if (matches.length !== 1) continue;
+            v = matches[0];
+          }
+          if (v === "CHN" || v === "CHINA") {
+            const matches = f.choices.filter((c) =>
+              v === "CHN"
+                ? /\bCHN\b/i.test(c) && /\bChina\b/i.test(c)
+                : /^CHINA(?:, PEOPLE.S REPUBLIC OF)?$/i.test(c),
+            );
+            if (matches.length !== 1) continue;
+            v = matches[0];
+          }
+          answers[f.key] = v;
+        }
+      const remaining = r.fields.filter(
+        (f) =>
+          !f.filled &&
+          !f.blocked &&
+          !Object.hasOwn(answers, f.key) &&
+          !asked.has(page + "|" + f.key) &&
+          !/passport number|date of birth|declaration|consent|health|character|signature|criminal/i.test(
+            f.key,
+          ),
+      );
+      if (docs.length && remaining.length) {
+        for (const f of remaining) asked.add(page + "|" + f.key);
+        await display("OpenAI 正在匹配第 " + page + " 页的材料依据");
+        const response = await chrome.runtime.sendNativeMessage(
+          "com.immi.draft",
+          {
+            op: "answer",
+            applicant: supplied?.applicant || "Primary applicant",
+            documents: docs,
+            page: title,
+            fields: remaining,
+          },
+        );
+        if (!response.ok) {
+          await display("OpenAI 暂不可用，继续本机校验");
+          continue;
+        }
+        const good = evidence(remaining, docs, response.value);
+        for (const [k, v] of Object.entries(good)) {
+          try {
+            answers[k] = dateValue(k, v.value);
+          } catch {}
+        }
+        continue;
+      }
+      if (
+        [...expectedValues.keys()].some(
+          (k) => !r.fields.some((f) => f.key === k && f.filled),
+        )
+      )
+        throw Error("网站未保留输入，请核对");
+      const item = {
+        title,
+        answers,
+        identity: primary && !supplied ? identity : null,
+      };
+      const result = await inject(step, [
+        job.trn,
+        { [page]: item },
+        job.advance && Object.keys(answers).length > 0,
+        true,
+        page,
+      ]);
+      if (result.stop) throw Error(result.message);
+      if (result.clicked) {
+        let next;
+        for (let i = 0; i < 15 && live(); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 850));
+          try {
+            next = await read();
+          } catch {
+            continue;
+          }
+          if (next.stop && !next.message.startsWith("无法确认"))
+            throw Error(next.message);
+          if (next.page === page + 1) break;
+        }
+        if (next?.page !== page + 1) throw Error("未确认翻页，未再次点击 Next");
+        title = next.title;
+        page = next.page;
+        answers = Object.create(null);
+        expectedValues.clear();
+        original = next.fields.filter((f) => f.filled).length;
+        await display("已进入第 " + page + " 页");
+        continue;
+      }
+      if (!result.changed) {
+        const missing = result.fields.filter((f) => !f.filled || f.blocked);
+        await inject(
+          (keys) => {
+            for (const n of document.querySelectorAll("input,textarea")) {
+              if (n.value || n.type === "radio") continue;
+              const label =
+                n.labels?.[0]?.innerText?.trim().replace(/[ *:]+$/, "") ||
+                n.getAttribute("aria-label");
+              if (
+                keys.includes(label) &&
+                !n.placeholder &&
+                ["text", "tel", "email", "textarea"].includes(n.type)
+              )
+                n.placeholder = "XX · 待核对";
+            }
+            return true;
+          },
+          [missing.map((f) => f.key)],
+        );
+        await display(
+          "第 " +
+            page +
+            " 页 · 已保留 " +
+            original +
+            " 项\n已回读 " +
+            result.fields
+              .filter((f) => f.filled && Object.hasOwn(answers, f.key))
+              .map((f) => f.key)
+              .join("、") +
+            "\n" +
+            "本次共填写 " +
+            changed.length +
+            " 项 · " +
+            changed.slice(-7).join("、") +
+            "\nXX 待核对 " +
+            missing.length +
+            " 项\n" +
+            missing.map((f) => f.key).join(" · ") +
+            (result.hasAlerts ? "\n请核对门户提示，自动翻页已暂停" : ""),
+          true,
+        );
+        return;
+      }
+      expectedValues.set(result.changed, answers[result.changed]);
+      changed.push(result.changed);
+      await display("已写入 " + result.changed);
+      await new Promise((r) => setTimeout(r, 850));
+    }
+    if (live()) throw Error("已达到本次处理上限");
+  } catch (e) {
+    await display(e.message.slice(0, 145), true);
+  } finally {
+    if (live()) jobs.delete(tabId);
+  }
+}
+chrome.runtime.onMessage.addListener((m, s, send) => {
+  if (
+    s.url !== chrome.runtime.getURL("review.html") ||
+    !Number.isInteger(m.tabId)
+  )
+    return;
+  if (m.name === "cancelRun") {
+    jobs.delete(m.tabId);
+    send("已停止");
+    return;
+  }
+  if (m.name !== "direct") return;
+  if (jobs.has(m.tabId)) {
+    send("正在运行");
+    return;
+  }
+  const job = { payload: m.payload, advance: m.advance === true };
+  jobs.set(m.tabId, job);
+  send("已在原页面启动，可关闭弹窗");
+  execute(m.tabId, job);
+});

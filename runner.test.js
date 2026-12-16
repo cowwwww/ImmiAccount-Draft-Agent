@@ -73,3 +73,23 @@ render(4, "Attach documents", '<input type="file">');
 assert.equal(run(4).stop, true);
 assert.equal(dateValue("Date of birth", "2000-12-05"), "05 Dec 2000");
 console.log("47SP fixture passed");
+render(
+  3,
+  "Applicant",
+  '<div role="alert">Check expiry</div><label>Family name<input></label><label>Country<select><option value="">Select</option><option>Example</option></select></label>',
+);
+assert.equal(run(3).changed, "Family name");
+assert.equal(run(3).changed, "Country");
+assert.equal(run(3).hasAlerts, true);
+assert.equal(count, 2);
+const { evidence } = require("./agent");
+assert.deepEqual(
+  Object.keys(
+    evidence(
+      [{ key: question, choices: ["Yes", "No"] }],
+      ["No evidence"],
+      [{ key: question, source: 0, value: "No", quote: "No evidence" }],
+    ),
+  ),
+  [],
+);
