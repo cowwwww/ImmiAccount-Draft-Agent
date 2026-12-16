@@ -70,7 +70,33 @@ assert.equal(run(3).changed, "Country");
 assert.equal(run(3).clicked, true);
 assert.equal(count, 2);
 render(4, "Attach documents", '<input type="file">');
-assert.equal(run(4).stop, true);
+assert.equal(run(4).special, "upload");
+assert.equal(run(4).clicked, undefined);
+render(
+  27,
+  "Declarations",
+  '<label>Details<textarea></textarea></label><label>I agree<input type="checkbox"></label>',
+);
+plan[27] = {
+  title: "Declarations",
+  answers: { Details: "Example", "I agree": "Yes" },
+};
+assert.equal(run(27).changed, "Details");
+assert.equal(run(27).fields[1].blocked, true);
+assert.equal(run(27).clicked, undefined);
+render(
+  1,
+  "Terms and conditions",
+  '<label>I accept<input type="checkbox"></label>',
+);
+assert.equal(run(1).special, "terms");
+assert.equal(run(1).fields[0].blocked, true);
+render(26, "Review", "<table><tr><td>Address</td><td>XX</td></tr></table>");
+assert.deepEqual(run(26).flags, ["Address"]);
+render(27, "Attach documents", '<h3>Passport</h3><input type="file">');
+document.body.innerHTML = document.body.innerHTML.replace("27/27", "");
+assert.deepEqual(run(0).categories, ["Passport"]);
+assert.equal(count, 2);
 assert.equal(dateValue("Date of birth", "2000-12-05"), "05 Dec 2000");
 console.log("47SP fixture passed");
 render(

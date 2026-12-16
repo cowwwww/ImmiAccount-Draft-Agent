@@ -23,7 +23,7 @@ const send = (name, data = {}) =>
     trn: info.trn,
     page: info.page,
     title: info.title,
-    advance: $("next").checked,
+    advance: !info.special && $("next").checked,
     ...data,
   });
 function bind(id, fn) {
@@ -37,6 +37,7 @@ function bind(id, fn) {
 }
 function displayLibrary(data) {
   library = data;
+  assistPage(data.items);
   const items = data.items || [],
     failed = items.filter((i) => i.error).length;
   $("folderLabel").textContent = data.folder
@@ -166,8 +167,12 @@ async function scan() {
   if (!result.result || result.result.stop)
     throw Error(result.result?.message || "无法识别表单");
   info = result.result;
+  assistPage();
   $("page").textContent =
-    info.page + "/27 · " + info.title + " · 尾号 " + info.trn.slice(-4);
+    (info.page ? info.page + "/27 · " : "") +
+    info.title +
+    " · 尾号 " +
+    info.trn.slice(-4);
   $("target").replaceChildren(new Option("自动匹配整页 / 选择单个字段", ""));
   $("questions").replaceChildren();
   for (const f of info.fields) {
@@ -327,3 +332,50 @@ bind("saveRoles", async () => {
   await host("roles", { roles });
   say("已保存本申请的证件对应关系");
 });
+
+function assistPage(items = []) {
+  const kind = info.special,
+    panel = $("assist");
+  panel.hidden = !kind;
+  $("next").disabled = $("autoRun").disabled = !!kind;
+  if (!kind) return;
+  const lines = [
+    {
+      terms: "条款 · 可填普通信息，请本人阅读并接受。",
+      review: "审核 · 检查可见的 XX、TBC、未答标记和错误提示。请回原页修改。",
+      declaration: "声明 · 可粘贴普通文字，声明选项及签署请本人完成。",
+      upload:
+        "上传 · 下列文件仅按名称推荐，请核对人名和内容后自行上传。可粘贴附件说明。",
+      final: "最终核对 · 请本人确认并提交。",
+    }[kind],
+  ];
+  if (info.flags?.length) lines.push("请核查：" + info.flags.join("、"));
+  else if (kind === "review")
+    lines.push("未找到明显占位符或报错，仍需核对答案。");
+  const manual = info.fields.filter((f) => f.blocked && !f.filled);
+  if (manual.length)
+    lines.push("需要本人处理：" + manual.map((f) => f.key).join("、"));
+  if (kind === "upload") {
+    const patterns = [
+      /passport|travel document|护照/i,
+      /birth|出生/i,
+      /marriage|结婚/i,
+      /divorce|离婚/i,
+      /police|character|无犯罪/i,
+      /relationship|关系/i,
+      /identity|licen[cs]e|驾照|身份证/i,
+      /financial|bank|银行/i,
+      /citizenship|入籍/i,
+      /residence|住址/i,
+    ];
+    const names = items.filter((f) => !f.error).map((f) => f.name);
+    for (const category of info.categories || []) {
+      const matches = names.filter((name) =>
+        patterns.some((p) => p.test(category) && p.test(name.split("/").pop())),
+      );
+      lines.push(category + " → " + (matches.join("、") || "未匹配"));
+    }
+    if (!info.categories?.length) lines.push("请展开附件类别，再点重读本页。");
+  }
+  panel.textContent = lines.join("\n");
+}

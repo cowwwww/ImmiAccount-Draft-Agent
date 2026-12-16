@@ -15,33 +15,93 @@ function step(caseId, plan, advance, write, expected) {
     [...root.querySelectorAll(sel)].filter(visible);
   const body = document.body.innerText;
   const trn = body.match(/\(TRN\)\s*:\s*([A-Z0-9]+)/i)?.[1];
-  const page = Number(body.match(/(?:^|\s)(\d+)\s*\/\s*27(?:\s|$)/)?.[1]);
+  const page = Number(body.match(/(?:^|\s)(\d+)\s*\/\s*27(?:\s|$)/)?.[1] || 0);
   const member = all("h1,h2").find((n) =>
     /^(?:(?:Sponsor|Applicant)['’]s )?Immediate family member$/i.test(text(n)),
   );
-  const title = text(member || all("h2")[0]);
+  const title = text(member || all("h2")[0] || all("h1")[0]);
   const stop = (message) => ({ message, stop: true });
   if (
     location.origin !== "https://online.immi.gov.au" ||
     !location.pathname.startsWith("/elp/")
   )
     return stop("已离开申请页");
-  if (!trn || !page || !title) return stop("无法确认申请或页码，请重新识别");
+  if (!trn || !title) return stop("无法确认申请编号或页面标题");
   if (caseId && trn !== caseId) return stop("申请已变化，请关闭本窗口");
-  if (
-    !body.includes("Application for migration to Australia by a partner") ||
-    page < 2 ||
-    page >= 27 ||
-    all("h1,h2,h3,legend,button,input[type=submit]").some((n) =>
-      /\b(terms and conditions|declarations?|consent|payment|pay|lodge|submit|sign|review|attach documents|upload)\b/i.test(
-        text(n) || n.value,
-      ),
-    )
+  const headings = all("h1,h2,h3,legend").map(text);
+  const heading = headings.join(" ");
+  const mainHeading = all("h1,h2").map(text).join(" ");
+  if (/\b(payment|pay now|credit card|make a payment)\b/i.test(heading))
+    return stop("付款请本人办理");
+  const special = /^(?:review|check your answers|application summary)\b/i.test(
+    title,
   )
-    return stop("条款、审核、声明、上传或其他非填表页面，已停止");
-  const result = { trn, page, title, fields: [] };
+    ? "review"
+    : /\b(attach documents?|attachments?|upload(?: documents?)?)\b/i.test(
+          mainHeading,
+        ) || all("input[type=file]").length
+      ? "upload"
+      : /\b(terms (?:and|&) conditions|accept terms)\b/i.test(mainHeading) ||
+          page === 1
+        ? "terms"
+        : /\b(declarations?|consent|signature)\b/i.test(mainHeading)
+          ? "declaration"
+          : /\b(review|check your answers|application summary)\b/i.test(
+                mainHeading,
+              )
+            ? "review"
+            : page === 27 ||
+                all("button,input[type=submit]").some((n) =>
+                  /^(pay|lodge|submit|sign|submit application)$/i.test(
+                    text(n) || n.value,
+                  ),
+                )
+              ? "final"
+              : "";
+  if (
+    !special &&
+    (!page ||
+      page < 2 ||
+      page >= 27 ||
+      !body.includes("Application for migration to Australia by a partner"))
+  )
+    return stop("请打开 47SP 申请");
+  const result = { trn, page, title, fields: [], special };
+  if (special) {
+    result.flags = all("td,dd,[aria-invalid=true],.error,[role=alert],span,p")
+      .filter(
+        (n) =>
+          n.matches("[aria-invalid=true],.error,[role=alert]") ||
+          /^(xx+|tbc|unknown|required field|not provided|not answered)$/i.test(
+            text(n),
+          ),
+      )
+      .map(
+        (n) =>
+          text(n.closest("tr")?.querySelector("th,td")) ||
+          text(n) ||
+          "请检查标红项",
+      )
+      .slice(0, 20);
+    if (special === "upload")
+      result.categories = [
+        ...new Set(
+          all("h2,h3,h4,legend,th,td,button,a,summary,option")
+            .map(text)
+            .filter(
+              (x) =>
+                x.length < 130 &&
+                /passport|identity|birth|marriage|relationship|police|character|divorce|citizenship|licen[cs]e|residence|financial|travel document/i.test(
+                  x,
+                ),
+            ),
+        ),
+      ].slice(0, 40);
+    if (special === "review" || special === "final") return result;
+  }
   const data = plan?.[page];
   const valid = write && page === expected && data?.title === title;
+  if (special && data?.action) return stop("请核对页面");
   if (data?.action && valid) {
     const isList = /immediate family members$/i.test(title);
     if (!(
@@ -135,12 +195,17 @@ function step(caseId, plan, advance, write, expected) {
   });
   const forms = new Set(inputs.map((n) => n.form));
   if (!entries.length || forms.size !== 1 || forms.has(null))
-    return stop("未找到唯一表单，请人工检查");
+    return special ? result : stop("未找到唯一表单，请人工检查");
   let pending = false,
     conflict = false;
   for (const { key, n, nodes, radio, choices, filled } of entries) {
     const blocked =
       !key ||
+      (special &&
+        (!/^(?:text|textarea|email|tel|select-one)$/.test(n.type) ||
+          /confirm|certify|accept|understand|declare|acknowledge|authori[sz]|signed|terms|undertake|attest|consent/i.test(
+            key + " " + text(n.closest("fieldset")?.querySelector("legend")),
+          ))) ||
       entries.filter((e) => e.key === key).length !== 1 ||
       !["radio", "text", "email", "tel", "textarea", "select-one"].includes(
         n.type,
@@ -227,7 +292,7 @@ function step(caseId, plan, advance, write, expected) {
     }
     return { ...result, changed: key };
   }
-  if (hasAlerts) return result;
+  if (special || hasAlerts) return result;
   if (pending || !advance || all(":invalid").length) return result;
   if (
     (!data.reviewed && !Object.keys(data.answers).length) ||

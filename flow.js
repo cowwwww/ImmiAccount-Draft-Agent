@@ -165,7 +165,11 @@ async function applyPlan(m, job) {
         true,
       );
       if (next.clicked) {
-        await transition((r) => r.page === m.page + 1);
+        const landed = await transition(
+          (r) => r.page === m.page + 1 || (r.special && r.title !== m.title),
+        );
+        if (landed.special)
+          return msg + " · 已进入 " + landed.title + "，请查看辅助提示";
         return msg + " · 已进入下一页";
       }
     }

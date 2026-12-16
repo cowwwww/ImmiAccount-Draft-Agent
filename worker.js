@@ -50,6 +50,7 @@ async function execute(tabId, job) {
     const read = () => inject(step, [job.trn || null, {}, false, false, 0]);
     let r = await read();
     if (r.stop) throw Error(r.message);
+    if (r.special) throw Error("已进入 " + r.title + "，打开插件查看本页辅助");
     if (job.page && (job.page !== r.page || job.title !== r.title))
       throw Error("页面已变更");
     job.trn = r.trn;
@@ -88,6 +89,8 @@ async function execute(tabId, job) {
     for (let round = 0; round < 180 && live(); round++) {
       r = await read();
       if (r.stop) throw Error(r.message);
+      if (r.special)
+        throw Error("已进入 " + r.title + "，打开插件查看本页辅助");
       if (r.page !== page || r.title !== title)
         throw Error("页面已变化，请核对");
       const primary = page === 3 && title === "Primary applicant";
@@ -257,6 +260,13 @@ async function execute(tabId, job) {
           }
           if (next.stop && !next.message.startsWith("无法确认"))
             throw Error(next.message);
+          if (next.special && next.title !== title) {
+            await display(
+              "已进入 " + next.title + "，打开插件查看本页辅助",
+              true,
+            );
+            return;
+          }
           if (next.page === page + 1) break;
         }
         if (next?.page !== page + 1) throw Error("未确认翻页，未再次点击 Next");

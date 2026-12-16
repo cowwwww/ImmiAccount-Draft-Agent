@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Immi Assistant \u2022 Draft review",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissions": ["activeTab", "scripting", "nativeMessaging"],
   "action": {
     "default_popup": "popup.html"
