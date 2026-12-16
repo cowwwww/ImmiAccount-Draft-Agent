@@ -9,9 +9,18 @@
     * {
       box-sizing: border-box;
     }
+    html {
+      min-width: 400px;
+    }
+    #directStatus {
+      white-space: pre-line;
+      max-height: 180px;
+      overflow: auto;
+    }
     body {
       width: 400px;
-      max-width: 100vw;
+      min-width: 400px;
+      overflow-wrap: anywhere;
       margin: 0 auto;
       padding: 18px;
       color: #19334b;

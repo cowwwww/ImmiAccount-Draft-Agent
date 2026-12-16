@@ -93,3 +93,37 @@ assert.deepEqual(
   ),
   [],
 );
+const { contextAnswers } = require("./runner");
+const locationQuestion = "Is the applicant currently outside Australia?";
+const typeQuestion =
+  "Select the type of partner visa the applicant is applying for";
+const option =
+  "Partner visa (Temporary) subclass 820 and Partner visa (Permanent) subclass 801";
+render(
+  2,
+  "Application context",
+  '<div role="alert">Required</div>' +
+    [
+      [locationQuestion, "Yes", "No"],
+      [typeQuestion, "Other", option],
+    ]
+      .map(
+        ([q, a, b], i) =>
+          `<fieldset><legend>${q}</legend><label><input aria-invalid="true" type="radio" name="g${i}">${a}</label><label><input type="radio" name="g${i}">${b}</label></fieldset>`,
+      )
+      .join(""),
+);
+const fields = step(null, {}, false, false, 0).fields;
+assert.equal(Object.keys(contextAnswers(fields, {})).length, 0);
+plan[2].answers = contextAnswers(fields, { outside: "No", visa: "820/801" });
+assert.equal(run().changed, locationQuestion);
+assert.equal(run().changed, typeQuestion);
+assert.equal(run().hasAlerts, true);
+assert.equal(document.querySelectorAll(":checked").length, 2);
+assert.equal(count, 2);
+assert.equal(
+  contextAnswers([{ key: question, choices: ["Yes", "No"] }], {
+    entry300: "No",
+  })[question],
+  "No",
+);

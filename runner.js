@@ -135,8 +135,9 @@ function step(caseId, plan, advance, write, expected) {
       const e = entries.find((x) => x.key === name);
       if (
         !e ||
-        !e.filled ||
-        norm(e.n.value).toUpperCase() !== data.identity[name]
+        (!e.filled
+          ? !data.bound
+          : norm(e.n.value).toUpperCase() !== data.identity[name])
       )
         return stop("姓名不符或为空，暂停");
     }
@@ -155,7 +156,7 @@ function step(caseId, plan, advance, write, expected) {
     if (
       filled ||
       result.fields[idx].blocked ||
-      n.matches("[aria-invalid=true]") ||
+      (n.matches("[aria-invalid=true]") && !radio) ||
       typeof v !== "string" ||
       !v.trim() ||
       /^xx$/i.test(v.trim())
@@ -221,3 +222,36 @@ function dateValue(k, v) {
   return String(day).padStart(2, "0") + " " + months[month - 1] + " " + year;
 }
 if (typeof module !== "undefined") module.exports = { step, dateValue };
+
+function contextAnswers(fields, context) {
+  const answers = Object.create(null);
+  for (const { key, choices, blocked } of fields) {
+    if (blocked) continue;
+    const question = key.trim().replace(/:$/, "");
+    let value;
+    if (
+      question === "Is the applicant currently outside Australia?" &&
+      ["Yes", "No"].includes(context.outside)
+    )
+      value = context.outside;
+    if (
+      question ===
+        "Select the type of partner visa the applicant is applying for" &&
+      context.visa === "820/801"
+    )
+      value =
+        "Partner visa (Temporary) subclass 820 and Partner visa (Permanent) subclass 801";
+    if (
+      /^Did the applicant (?:arrive in|enter) Australia on a Prospective Marriage visa(?: \(subclass 300\))?\?$/i.test(
+        question,
+      ) &&
+      ["Yes", "No"].includes(context.entry300)
+    )
+      value = context.entry300;
+    if (value && choices.filter((x) => x === value).length === 1)
+      answers[key] = value;
+  }
+  return answers;
+}
+if (typeof module !== "undefined")
+  module.exports.contextAnswers = contextAnswers;

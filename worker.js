@@ -25,7 +25,7 @@ async function execute(tabId, job) {
           box = document.createElement("div");
           box.dataset.immiAgentStatus = "1";
           box.style.cssText =
-            "position:fixed;bottom:16px;right:16px;z-index:2147483647;max-width:340px;max-height:32vh;overflow:auto;background:#10394a;color:white;font:14px/1.6 system-ui;padding:12px 16px;border-radius:12px;white-space:pre-line;box-shadow:0 4px 20px #0003;cursor:pointer";
+            "position:fixed;top:12px;right:16px;z-index:2147483647;max-width:340px;max-height:32vh;overflow:auto;background:#10394a;color:white;font:14px/1.6 system-ui;padding:12px 16px;border-radius:12px;white-space:pre-line;box-shadow:0 4px 20px #0003;cursor:pointer";
           box.onclick = () => box.remove();
           document.body.append(box);
         }
@@ -42,26 +42,21 @@ async function execute(tabId, job) {
     job.trn = r.trn;
     const supplied = job.payload;
     let identity = supplied?.identity || {};
+    let context = {};
     let docs = supplied?.docs || [];
     if (!supplied) {
-      if (r.page !== 3 || r.title !== "Primary applicant")
-        throw Error("请在工具栏选择本案材料");
-      await display("正在本机核对主申请人护照");
+      if (![2, 3].includes(r.page)) throw Error("请在工具栏选择本案材料");
+      await display("正在核对草稿编号与本地资料");
       const res = await chrome.runtime.sendNativeMessage("com.immi.draft", {
         op: "case",
+        trn: job.trn,
       });
+      if (res.value?.unbound)
+        throw Error("草稿编号与本地案件未绑定，未填写。请核对案件后选择材料");
       if (!res.ok || !res.value?.identity?.["Passport number"])
-        throw Error("请先选择主申请人护照");
+        throw Error(res.error || "本机未配置护照，请展开选择案件材料");
       identity = res.value.identity;
-      const identityCheck = await inject(step, [
-        job.trn,
-        { 3: { title: r.title, answers: {}, identity, verifyOnly: true } },
-        false,
-        true,
-        3,
-      ]);
-      if (identityCheck.stop || identityCheck.page !== 3)
-        throw Error(identityCheck.message || "申请页面已变更");
+      context = res.value.context || {};
       docs = res.value.excerpts;
     }
     const changed = [],
@@ -77,15 +72,34 @@ async function execute(tabId, job) {
       if (r.page !== page || r.title !== title)
         throw Error("页面已变化，请核对");
       const primary = page === 3 && title === "Primary applicant";
+      if (page === 2 && title === "Application context")
+        answers = contextAnswers(r.fields, context);
+      if (primary && !supplied) {
+        const check = await inject(step, [
+          job.trn,
+          {
+            3: { title, answers: {}, identity, verifyOnly: true, bound: true },
+          },
+          false,
+          true,
+          3,
+        ]);
+        if (check.stop || check.page !== 3)
+          throw Error(check.message || "页面已变更");
+      }
       if (primary)
         for (const f of r.fields) {
           if (!Object.hasOwn(identity, f.key)) continue;
           let v = identity[f.key];
           if (f.key === "Place of issue" && f.choices.length) {
             const matches = f.choices.filter((c) =>
-              [v, v + " SHENG", v + " PROVINCE", v + " - CHINA", v + ", CHINA"].includes(
-                c.toUpperCase(),
-              ),
+              [
+                v,
+                v + " SHENG",
+                v + " PROVINCE",
+                v + " - CHINA",
+                v + ", CHINA",
+              ].includes(c.toUpperCase()),
             );
             if (matches.length !== 1) continue;
             v = matches[0];
@@ -111,7 +125,7 @@ async function execute(tabId, job) {
             f.key,
           ),
       );
-      if (docs.length && remaining.length) {
+      if (page !== 2 && docs.length && remaining.length) {
         for (const f of remaining) asked.add(page + "|" + f.key);
         await display("OpenAI 正在匹配第 " + page + " 页的材料依据");
         const response = await chrome.runtime.sendNativeMessage(
@@ -145,6 +159,7 @@ async function execute(tabId, job) {
       const item = {
         title,
         answers,
+        bound: !supplied,
         identity: primary && !supplied ? identity : null,
       };
       const result = await inject(step, [
@@ -200,9 +215,9 @@ async function execute(tabId, job) {
         await display(
           "第 " +
             page +
-            " 页 · 已保留 " +
+            " 页 · 页面原有 " +
             original +
-            " 项\n已回读 " +
+            " 项（未验证保存）\n已回读 " +
             result.fields
               .filter((f) => f.filled && Object.hasOwn(answers, f.key))
               .map((f) => f.key)

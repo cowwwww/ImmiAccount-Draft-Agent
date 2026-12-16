@@ -100,10 +100,11 @@ def verify_passport(msg):
     if authority in first.splitlines() and authority in second.splitlines():values['Place of issue / issuing authority']=authority
     return values
 
-def local_case():
+def local_case(trn=None):
     config=pathlib.Path.home()/'Library/Application Support/ImmiDraft/case.json'
     if not config.is_file():return {}
     case=json.loads(config.read_text())
+    if not trn or trn != case.get('trn'): return {'unbound':True}
     path=pathlib.Path(case['passport'])
     if path.stat().st_size>12582912:raise ValueError('size')
     identity=verify_passport({'data':base64.b64encode(path.read_bytes()).decode(),'ext':path.suffix[1:],'applicant':case['applicant']})
@@ -113,7 +114,7 @@ def local_case():
         source=pathlib.Path(case['notes'])
         text=extract({'data':base64.b64encode(source.read_bytes()).decode(),'ext':source.suffix[1:]})
         excerpts=[line for line in case['approved_lines'] if line in text.splitlines() and len(line)<200]
-    return {'identity':identity,'excerpts':excerpts}
+    return {'identity':identity,'excerpts':excerpts,'context':case.get('context',{})}
 
 def main():
     stream=sys.stdin.buffer
@@ -122,7 +123,7 @@ def main():
         if n>18000000: return
         try:
             msg=json.loads(stream.read(n))
-            result={'ok':True,'value':local_case() if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
+            result={'ok':True,'value':local_case(msg.get('trn')) if msg['op']=='case' else verify_passport(msg) if msg['op']=='passport' else extract(msg) if msg['op']=='extract' else answer(msg) if msg['op']=='answer' else 'ready'}
         except urllib.error.HTTPError as e: result={'error':'OpenAI HTTP '+str(e.code)}
         except Exception as e: result={'error':'读取或请求失败 · '+type(e).__name__}
         raw=json.dumps(result,ensure_ascii=False).encode()
